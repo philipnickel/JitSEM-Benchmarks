@@ -521,8 +521,7 @@ CODES = {
         "jitsem",
         jitsem_programs,
         json_row,
-        "the iteration of linalg.cg on a system made once, as the script puts it together; "
-        "linalg.cg itself makes that system at every call",
+        "conjugate gradients as a PETSc KSP of type jitsem_cg on the space's DM, made once",
         differs_dg="",
     ),
 }

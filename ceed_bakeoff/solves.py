@@ -231,7 +231,7 @@ CODES = {
         jitsem_row,
         "multigrid in single precision: the discontinuous space, the continuous one of the "
         "same degree, then of half the degree down to 1, then algebraic multigrid; the time is "
-        "a call of linalg.cg",
+        "a solve of a PETSc KSP made once",
     ),
 }
 
