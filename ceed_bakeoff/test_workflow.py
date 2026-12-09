@@ -93,11 +93,11 @@ def test_the_bp1_study_is_every_size_at_every_degree_with_every_code(tmp_path, m
     words = ["--config", f"machine={machine}", f"results={tmp_path}"]
     printed = snakemake("--profile", str(profile), *words, "-n", folder=tmp_path)
     assert jobs(printed) == {
-        "case": 2 * 3 * 5,
+        "case": 2 * 3 * 4,
         "table": 1,
         "picture": 1,
         "all": 1,
-        "total": 33,
+        "total": 27,
     }
     # A row's file says what it is of: jitsem's the commit, another code's its package.
     assert f"{tmp_path}/{machine}/bp1/rows/jitsem@{harness.commit()}/p4-n3e5-r4.json" in printed

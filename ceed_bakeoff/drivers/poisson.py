@@ -31,7 +31,7 @@ from importlib import metadata
 from pathlib import Path
 
 import ufl
-from jitsem.forms import evaluator
+from jitsem.forms import kernels
 from jitsem.linalg import petsc
 
 import jitsem as jm
@@ -66,7 +66,7 @@ class Jitsem:
 
         if device not in DEVICES:
             raise SystemExit(f"jitsem has no device {device!r}: there are {', '.join(DEVICES)}")
-        evaluator.use(DEVICES[device])
+        kernels.use(device)
         self.version = metadata.version("jitsem")
         degree = spec.degree
         shape, upper = domain(spec.level)

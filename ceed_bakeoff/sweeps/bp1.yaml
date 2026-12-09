@@ -6,7 +6,7 @@ study: bp1
 problem: 1
 # true: the problem of that number on discontinuous functions (1 or 3).
 dg: false
-# Kept to a few minutes on a laptop (30 cases, 2026-12-05): two degrees, three
+# Kept to a few minutes on a laptop (24 cases: four codes): two degrees, three
 # sizes, and without fenicsx, whose cases take the longest.
 degrees: [2, 4]
 # About this many mesh nodes, as run.py's --nodes takes them. Written as text:

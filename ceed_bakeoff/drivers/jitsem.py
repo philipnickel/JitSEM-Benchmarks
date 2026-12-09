@@ -10,16 +10,16 @@ from importlib import metadata
 
 import numpy as np
 import ufl
-from jitsem.forms import evaluator
+from jitsem.forms import kernels
 
 import jitsem as jm
 from jitsem import fem, mfem
 
-#: The ``device`` setting and the evaluator that is it, until jitsem has devices of its own:
-#: each one named, none chosen for you. ``occa``: the compiled kernels alone (a form they
-#: cannot do is refused); ``ffcx``: FFCx's kernels on MFEM's spaces; ``numpy``: the plain NumPy
-#: evaluator, one process only.
-DEVICES = {"occa": "kernels", "ffcx": "ffcx", "numpy": "reference"}
+#: The ``device`` setting: the kernel backend of that name (jitsem.forms.kernels), until jitsem
+#: has devices of its own: each one named, none chosen for you. ``occa``: the compiled kernels
+#: alone (a form they cannot do is refused); ``ffcx``: FFCx's kernels on MFEM's spaces;
+#: ``numpy``: the plain NumPy backend, one process only.
+DEVICES = ("occa", "ffcx", "numpy")
 PRECISIONS = ("f64",)
 
 
@@ -36,7 +36,7 @@ class Jitsem:
             raise SystemExit(f"jitsem has no device {device!r}: there are {', '.join(DEVICES)}")
         if precision not in PRECISIONS:
             raise SystemExit(f"jitsem's bake-off runs in {', '.join(PRECISIONS)}, not {precision}")
-        evaluator.use(DEVICES[device])
+        kernels.use(device)
         self.version = metadata.version("jitsem")
 
         mesh = jm.Mesh.box(spec.shape)
