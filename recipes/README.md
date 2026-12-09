@@ -6,7 +6,7 @@ Every folder here is the build definition of somebody else's code: a `pixi.toml`
 published. Our own bake-off program on MFEM, `mfem-bps`, is in `../packages/mfem-bps`.
 
 What jitsem stands on (MFEM, OCCA, gslib, Caliper, libCEED, PETSc, petsc4py, SLEPc) is built and
-published by github.com/philipnickel/JitSEM-stack to prefix.dev/philipnickel/jitsem-stack, and
+published by github.com/philipnickel/JitSEM-Packaging to prefix.dev/philipnickel/jitsem-stack, and
 jitsem itself by github.com/philipnickel/JitSEM.
 
 | Folder | Package | Built with | What |

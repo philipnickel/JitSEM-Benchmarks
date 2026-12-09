@@ -52,7 +52,7 @@ def test_the_program_and_the_in_process_side_agree(number):
     printed = check(number)
     assert printed["unknowns"] == side.problem.unknowns
     assert printed["iterations"] == steps
-    norm = np.linalg.norm(np.asarray(side.system.unknowns))
+    norm = np.linalg.norm(side.solution.array)
     assert printed["norm"] == pytest.approx(norm, rel=1e-10)
 
 
@@ -133,7 +133,7 @@ def test_mfem_bps_and_jitsem_agree_on_discontinuous_functions(number):
     printed = dg_check(MFEM_DG, number)
     assert printed["unknowns"] == side.problem.unknowns == 27 * 27
     assert printed["iterations"] == steps
-    norm = np.linalg.norm(np.asarray(side.system.unknowns))
+    norm = np.linalg.norm(side.solution.array)
     assert printed["norm"] == pytest.approx(norm, rel=1e-10)
 
 

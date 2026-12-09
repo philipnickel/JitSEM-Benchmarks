@@ -8,7 +8,7 @@ them (`pixi run --as-is pytest -q ceed_bakeoff/jitsem`).
 
 `bps.py` states the six bake-off problems (BP1 to BP6: mass and Laplace, scalar and vector,
 Gauss and Gauss-Lobatto points) once, and solves them two ways in one process: on jitsem
-(`fem.operator` on the continuous space, `linalg.cg`) and on MFEM's partial assembly with
+(`fem.operator` on the continuous space, a PETSc KSP from `jitsem.linalg.petsc.ksp`) and on MFEM's partial assembly with
 MFEM's own `CGSolver`, on the same mesh, space and load. `run.py` times both. `test_jitsem_bps.py`
 checks, on tiny meshes and without timing, that the two solve the same thing.
 
@@ -29,7 +29,7 @@ pixi run --as-is mpiexec -n 4 python ceed_bakeoff/jitsem/poisson.py --degrees 2 
 ```
 
 The log is in the layout of libCEED's `benchmarks` logs: its `postprocess_table.py` and
-`postprocess_plot.py` read `bakeoff.log` as they are. The code (`jitsem`, `jitsem-ksp`, `mfem`) is in the
+`postprocess_plot.py` read `bakeoff.log` as they are. The code (`jitsem`, `mfem`) is in the
 backend line, which is what those scripts group by.
 
 ## What is measured
@@ -46,21 +46,19 @@ backend line, which is what those scripts group by.
 
 ## What to say next to a number
 
-- Both times are the solver's steps alone, on a system made once before timing (`System` in
-  `bps.py`): jitsem's is the iteration of `linalg.cg`, MFEM's is `CGSolver.Mult`. A call of
-  `linalg.cg` itself also makes that system (the load summed over the processes, the boundary
-  values imposed), once per solve; that is not in the time.
-- `jitsem-ksp` (`--codes jitsem-ksp`, `bps.Ksp`) is the same problem through PETSc:
-  `jitsem.linalg.petsc.ksp` on the space's DM, whose vectors hold each unknown once and leave out the
-  boundary unknowns (PETSc keeps them: constrained in the DM's sections), KSPCG under the
-  options prefix `bp_`. Same steps, same solution. Its matrix spreads those vectors into the
-  functions and gathers the result, two passes over a vector more than `jitsem`'s, which works
-  on the functions; its vectors are shorter and each unknown is in them once, so the
-  iteration's own sums cost less. On 4 processes of a linux-64 container, degree 3, 3e5
-  unknowns, two runs (2026-12-04), in million unknowns times iterations per second, solve:
-  BP1 322 to 342 against 265 to 314, BP3 225 to 241 against 205 to 214, BP4 179 to 202
-  against 185 to 197; operator alone: BP1 480 to 499 against 540 to 611, BP3 294 to 308
-  against 304 to 317, BP4 242 to 272 against 284 to 296.
+- Both times are the solver's steps alone, on a system made once before timing: jitsem's is a
+  PETSc KSP (`jitsem.linalg.petsc.ksp`) of type `jitsem_cg` on the space's DM, made once, whose
+  vectors hold each unknown once and leave out the boundary unknowns (PETSc keeps them:
+  constrained in the DM's sections), under the options prefix `bp_` (`-bp_ksp_type cg` for
+  PETSc's KSPCG); MFEM's is `CGSolver.Mult` (`System` in `bps.py`). Its matrix spreads those
+  vectors into the functions and gathers the result. Until 2026-12-09 jitsem's timed solve ran
+  on the functions themselves (copies of shared unknowns and all, the sums leaving the copies
+  out); on 4 processes of a linux-64 container, degree 3, 3e5 unknowns (2026-12-04) the KSP on
+  the DM was then already as fast or faster in the solve (BP1 322 to 342 against 265 to 314
+  million unknowns times iterations per second, BP3 225 to 241 against 205 to 214, BP4 179 to
+  202 against 185 to 197) and somewhat slower in the operator alone (BP1 480 to 499 against 540
+  to 611, BP3 294 to 308 against 304 to 317, BP4 242 to 272 against 284 to 296). Numbers from
+  before that date are of the other path.
 - jitsem's conjugate gradient takes its own inner products (three per step with a
   preconditioner, two without); MFEM's takes two.
 - Kernels run one thread per process (OCCA's serial mode), with the variants the machine's

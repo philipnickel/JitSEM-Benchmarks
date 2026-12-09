@@ -148,7 +148,7 @@ None is committed: `results/` is ignored by git (`../.gitignore`). `-n` shows wh
   flags"). This environment links the native one (`mfem[flags=[arch:native]]`,
   `../pixi.toml`), not the portable build the channel publishes.
 - **A change to a published package's recipe raises its build number**
-  (in JitSEM-stack), and `pixi update <package>` then takes the new build; the
+  (in JitSEM-Packaging), and `pixi update <package>` then takes the new build; the
   comparison codes have no number, and the workspace rebuilds one when its
   folder changes.
 - **Timing runs are the owner's to start.**

@@ -13,7 +13,7 @@ ExaDG) and FEniCSx/DOLFINx.
 
 jitsem and the stack it stands on (MFEM, OCCA, PETSc, ...) come from the conda channels
 `prefix.dev/philipnickel/jitsem` and `prefix.dev/philipnickel/jitsem-stack`, published by
-JitSEM and [JitSEM-stack](https://github.com/philipnickel/JitSEM-stack). The comparison codes and
+JitSEM and [JitSEM-Packaging](https://github.com/philipnickel/JitSEM-Packaging). The comparison codes and
 the native MFEM they are measured beside are built here on first install, which takes a while
 (deal.II above all).
 

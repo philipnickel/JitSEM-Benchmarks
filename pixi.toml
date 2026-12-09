@@ -6,7 +6,7 @@
 # What is ours or the stack's comes from the channels, built and published elsewhere:
 #   jitsem          github.com/philipnickel/JitSEM, published to prefix.dev/philipnickel/jitsem
 #   mfem, occa, gslib, caliper, libceed, petsc, petsc4py, slepc, slepc4py
-#                   github.com/philipnickel/JitSEM-stack, published to prefix.dev/philipnickel/jitsem-stack
+#                   github.com/philipnickel/JitSEM-Packaging, published to prefix.dev/philipnickel/jitsem-stack
 # What jitsem is compared with is built here from the recipes in recipes/, with -march=native for
 # the machine that measures, and is never published (recipes/README.md). So is mfem-bps
 # (packages/mfem-bps), our bake-off program on MFEM, and the native build of MFEM it runs on.
@@ -23,7 +23,7 @@ platforms = [{ platform = "osx-arm64", macos = "15.0" }, { platform = "linux-64"
 preview = ["pixi-build"]
 requires-pixi = ">=0.84.1"
 
-# `generic` is what JitSEM-stack publishes; `native` is what this workspace builds MFEM as
+# `generic` is what JitSEM-Packaging publishes; `native` is what this workspace builds MFEM as
 # (recipes/README.md, "Compiler flags").
 [workspace.build-variants]
 arch = ["generic", "native"]
@@ -46,10 +46,13 @@ c_stdlib_version = ["11.0"]
 
 # The pool the packages here take their dependencies from ({ workspace = true }).
 [workspace.dependencies]
-# TEMPORARY, until JitSEM-stack publishes PETSc and JitSEM publishes jitsem 2: both from JitSEM's
-# source at one commit. Then: jitsem = ">=2", and mfem from JitSEM-stack's recipe.
-jitsem = { git = "https://github.com/philipnickel/JitSEM", rev = "b95922c4c7885e0de5401435f6f7009e6ea75deb", subdirectory = "packages/jitsem" }
-mfem = { git = "https://github.com/philipnickel/JitSEM", rev = "b95922c4c7885e0de5401435f6f7009e6ea75deb", subdirectory = "recipes/base/mfem" }
+# TEMPORARY, until JitSEM publishes jitsem 2: jitsem from JitSEM's source at one commit (its
+# workspace there takes PETSc, petsc4py, SLEPc, OCCA and MFEM from jitsem-stack). Then:
+# jitsem = ">=2" from the channel.
+jitsem = { git = "https://github.com/philipnickel/JitSEM", rev = "60074233af33c4124edf6e2d9b350dbeb5a9d171", subdirectory = "packages/jitsem" }
+# MFEM built here for the machine that measures (arch:native), from the recipe in JitSEM-Packaging
+# that the channel's portable build is made from; its gslib, Caliper and libCEED come from there too.
+mfem = { git = "https://github.com/philipnickel/JitSEM-Packaging", rev = "4ea9f40d99fb4cf1ccae65923179c088a1b1b255", subdirectory = "recipes/mfem" }
 # Ours, built here: the bake-off problems on MFEM's partial assembly.
 mfem-bps = { path = "packages/mfem-bps" }
 # What jitsem is compared with, and what those codes stand on (recipes/). None is published.
