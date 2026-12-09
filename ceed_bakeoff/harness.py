@@ -398,13 +398,16 @@ def dealii_row(outputs: list[str], case: Case, scratch: Path) -> dict:
 # ---- FEniCSx as it is ordinarily used: a UFL form (fenicsx/bps.py) ----
 
 FENICSX_SCRIPT = HERE / "fenicsx" / "bps.py"
+#: Where the FEniCSx programs are started from: pixi.toml's `fenicsx` environment, DOLFINx on
+#: conda-forge's PETSc (`pixi install -e fenicsx`). The bake-off itself runs in `default`.
+FENICSX = ROOT / ".pixi" / "envs" / "fenicsx" / "bin"
 
 
 def fenicsx_programs(case: Case, where: Machine, scratch: Path) -> list[list[str]]:
     n = str(case.cells)
     return [
         [
-            sys.executable,
+            str(FENICSX / "python"),
             str(FENICSX_SCRIPT),
             *("--problem", str(case.problem)),
             *("--degree", str(case.degree)),
@@ -423,7 +426,7 @@ def dolfinx_programs(case: Case, where: Machine, scratch: Path) -> list[list[str
             f"bench_dolfinx has the Laplace operator at the nodes only: BP5, not {case.name}"
         )
     common = [
-        "bench_dolfinx",
+        str(FENICSX / "bench_dolfinx"),
         *("--platform", "cpu"),
         *("--degree", str(case.degree)),
         *("--ndofs_global", str(round(case.nodes))),

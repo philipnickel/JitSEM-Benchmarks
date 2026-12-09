@@ -1,5 +1,7 @@
-# JitSEM-Benchmarks: jitsem measured beside the codes it is compared with. One workspace, one
-# environment: the CEED bake-off (ceed_bakeoff/) runs in it.
+# JitSEM-Benchmarks: jitsem measured beside the codes it is compared with. One workspace, two
+# environments: the CEED bake-off (ceed_bakeoff/) runs in `default`, and starts the FEniCSx
+# programs from `fenicsx`, which holds DOLFINx on conda-forge's PETSc (its builds stop at a PETSc
+# release older than the one jitsem is on). `pixi install --all` installs both.
 #
 #     pixi run --as-is python ceed_bakeoff/bp3/main.py ...
 #
@@ -73,12 +75,9 @@ jitsem = { workspace = true }
 # MFEM rows are of this build, beside the comparison codes, which are native for the same reason.
 mfem = { workspace = true, flags = ["arch:native"] }
 mfem-bps = { workspace = true }
-# The FEniCSx side of the bake-off (ceed_bakeoff/fenicsx).
-fenics-dolfinx = "0.11.*"
-# deal.II and the bake-off programs on it, and DOLFINx's.
+# deal.II and the bake-off programs on it.
 dealii = { workspace = true }
 ceed-benchmarks-dealii = { workspace = true }
-benchmark-dolfinx = { workspace = true }
 multigrid-dealii = { workspace = true }
 exadg = { workspace = true }
 # The bake-off problems' settings and run folders (jm.Settings, jm.start), whose Hydra and the
@@ -97,6 +96,22 @@ ruff = "*"
 snakemake-minimal = ">=9.27,<10"
 # job.py reads how busy the machine is before a case.
 psutil = ">=7"
+
+# The FEniCSx side of the bake-off (ceed_bakeoff/fenicsx and bench_dolfinx), in an environment of
+# its own: DOLFINx with conda-forge's PETSc, not ours. The harness starts its programs from there
+# (harness.FENICSX).
+[feature.fenicsx.dependencies]
+fenics-dolfinx = "0.11.*"
+# Ours are on jitsem-stack, which comes first: name conda-forge for the whole PETSc family.
+petsc = { version = "*", build = "real_*", channel = "conda-forge" }
+petsc4py = { version = "*", channel = "conda-forge" }
+slepc = { version = "*", build = "real_*", channel = "conda-forge" }
+slepc4py = { version = "*", channel = "conda-forge" }
+benchmark-dolfinx = { workspace = true }
+mpich = { workspace = true }
+
+[environments]
+fenicsx = { features = ["fenicsx"], no-default-feature = true }
 
 # jitsem.dgcommon's free surface uses raschii for its waves, from PyPI as in JitSEM.
 [pypi-dependencies]
