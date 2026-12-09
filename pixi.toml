@@ -1,0 +1,117 @@
+# JitSEM-Benchmarks: jitsem measured beside the codes it is compared with. One workspace, one
+# environment: the CEED bake-off (ceed_bakeoff/) runs in it.
+#
+#     pixi run --as-is python ceed_bakeoff/bp3/main.py ...
+#
+# What is ours or the stack's comes from the channels, built and published elsewhere:
+#   jitsem          github.com/philipnickel/JitSEM, published to prefix.dev/philipnickel/jitsem
+#   mfem, occa, gslib, caliper, libceed, petsc, petsc4py, slepc, slepc4py
+#                   github.com/philipnickel/JitSEM-stack, published to prefix.dev/philipnickel/jitsem-stack
+# What jitsem is compared with is built here from the recipes in recipes/, with -march=native for
+# the machine that measures, and is never published (recipes/README.md). So is mfem-bps
+# (packages/mfem-bps), our bake-off program on MFEM, and the native build of MFEM it runs on.
+[workspace]
+name = "jitsem-benchmarks"
+version = "0.1.0"
+channels = [
+  "https://prefix.dev/philipnickel/jitsem-stack",
+  "https://prefix.dev/philipnickel/jitsem",
+  "conda-forge",
+  "https://prefix.dev/bioconda",
+]
+platforms = [{ platform = "osx-arm64", macos = "15.0" }, { platform = "linux-64", archspec = "x86_64_v3" }]
+preview = ["pixi-build"]
+requires-pixi = ">=0.84.1"
+
+# `generic` is what JitSEM-stack publishes; `native` is what this workspace builds MFEM as
+# (recipes/README.md, "Compiler flags").
+[workspace.build-variants]
+arch = ["generic", "native"]
+
+[workspace.target.linux-64.build-variants]
+c_compiler = ["clang"]
+c_compiler_version = ["21"]
+cxx_compiler = ["clangxx"]
+cxx_compiler_version = ["21"]
+c_stdlib = ["sysroot"]
+c_stdlib_version = ["2.28"]
+
+[workspace.target.osx-arm64.build-variants]
+c_compiler = ["clang"]
+c_compiler_version = ["21"]
+cxx_compiler = ["clangxx"]
+cxx_compiler_version = ["21"]
+c_stdlib = ["macosx_deployment_target"]
+c_stdlib_version = ["11.0"]
+
+# The pool the packages here take their dependencies from ({ workspace = true }).
+[workspace.dependencies]
+# TEMPORARY, until JitSEM-stack publishes PETSc and JitSEM publishes jitsem 2: both from JitSEM's
+# source at one commit. Then: jitsem = ">=2", and mfem from JitSEM-stack's recipe.
+jitsem = { git = "https://github.com/philipnickel/JitSEM", rev = "b95922c4c7885e0de5401435f6f7009e6ea75deb", subdirectory = "packages/jitsem" }
+mfem = { git = "https://github.com/philipnickel/JitSEM", rev = "b95922c4c7885e0de5401435f6f7009e6ea75deb", subdirectory = "recipes/base/mfem" }
+# Ours, built here: the bake-off problems on MFEM's partial assembly.
+mfem-bps = { path = "packages/mfem-bps" }
+# What jitsem is compared with, and what those codes stand on (recipes/). None is published.
+dealii = { path = "recipes/dealii" }
+p4est = { path = "recipes/p4est" }
+ceed-benchmarks-dealii = { path = "recipes/ceed-benchmarks-dealii" }
+benchmark-dolfinx = { path = "recipes/benchmark-dolfinx" }
+multigrid-dealii = { path = "recipes/multigrid-dealii" }
+exadg = { path = "recipes/exadg" }
+# What deal.II and MFEM are built against, held where JitSEM holds them.
+mpich = { version = "5.0.*", channel = "conda-forge" }
+zlib = "1.3.*"
+libblas = "3.11.*"
+liblapack = "3.11.*"
+
+[dependencies]
+jitsem = { workspace = true }
+# MFEM as this machine runs it: -march=native, built here and never published. The bake-off's
+# MFEM rows are of this build, beside the comparison codes, which are native for the same reason.
+mfem = { workspace = true, flags = ["arch:native"] }
+mfem-bps = { workspace = true }
+# The FEniCSx side of the bake-off (ceed_bakeoff/fenicsx).
+fenics-dolfinx = "0.11.*"
+# deal.II and the bake-off programs on it, and DOLFINx's.
+dealii = { workspace = true }
+ceed-benchmarks-dealii = { workspace = true }
+benchmark-dolfinx = { workspace = true }
+multigrid-dealii = { workspace = true }
+exadg = { workspace = true }
+# The bake-off problems' settings and run folders (jm.Settings, jm.start), whose Hydra and the
+# console's rich jitsem's package does not bring.
+hydra-core = ">=1.3.7,<1.4"
+hydra-zen = ">=0.17.2,<0.18"
+rich = ">=14,<16"
+# The harness's plots, tables and tests.
+matplotlib-base = ">=3.9"
+pandas = ">=3.1.2,<4"
+seaborn-base = ">=0.13.2,<0.14"
+pytest = ">=8"
+pytest-xdist = ">=3.8.0,<4"
+ruff = "*"
+# Snakemake is published on bioconda, not on conda-forge (the channel list above).
+snakemake-minimal = ">=9.27,<10"
+# job.py reads how busy the machine is before a case.
+psutil = ">=7"
+
+# jitsem.dgcommon's free surface uses raschii for its waves, from PyPI as in JitSEM.
+[pypi-dependencies]
+raschii = "==2.0.0"
+
+[target.osx-arm64.activation.env]
+FI_PROVIDER = "udp"
+
+# JitSEM's activation, which jitsem and MPICH need here too. One thread per process: the bake-off
+# runs on MPI ranks, and job.py checks these are all 1.
+[activation.env]
+OCCA_DIR = "${OCCA_DIR:-$CONDA_PREFIX}"
+OCCA_CXXFLAGS = "-O3 -march=native"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+MKL_NUM_THREADS = "1"
+BLIS_NUM_THREADS = "1"
+VECLIB_MAXIMUM_THREADS = "1"
+NUMBA_NUM_THREADS = "1"
+NUMEXPR_NUM_THREADS = "1"

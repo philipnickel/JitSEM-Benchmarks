@@ -1,0 +1,34 @@
+# mfem-bps: the bake-off problems on MFEM's partial assembly, as a program of
+# its own (bps.cpp). Our source, so the workspace (../../pixi.toml)
+# builds it from this folder, against the native mfem built there; it is never published.
+[package]
+name = "mfem-bps"
+version = "0.0.0"
+description = "The CEED bake-off problems on MFEM's partial assembly: the program mfem-bps"
+license = "BSD-3-Clause"
+
+[package.build]
+backend = { name = "pixi-build-cmake", version = "*" }
+
+[package.build.config]
+# The compiler flags of the bake-off (-O3 -march=native) are in CMakeLists.txt:
+# as an extra argument here they pass through a shell whose quoting differs
+# between linux-64 and osx-arm64.
+compilers = ["cxx"]
+
+[package.host-dependencies]
+# Loose on purpose: the environment picks the build (arch:generic or arch:native), and
+# this program is built against it.
+mfem = { workspace = true }
+mpich = { workspace = true }
+# MFEM's CMake configuration names $PREFIX/lib/libblas and liblapack, so the
+# program links them itself. conda-forge's reference build of the two is the
+# one to link against: its libraries are named libblas.so.3 and liblapack.so.3,
+# which every implementation provides. Linked against whichever the solver
+# happens to pick, the program asks for that one by name (on linux-64 it was
+# libblis.so.4, which the environment it runs in does not have).
+libblas = { version = "3.11.*", build = "*netlib" }
+liblapack = { version = "3.11.*", build = "*netlib" }
+
+[package.run-dependencies]
+mfem = { workspace = true }

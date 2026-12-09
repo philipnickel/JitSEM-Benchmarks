@@ -1,0 +1,77 @@
+# The deal.II bake-off programs for our conda channel (../README.md): one
+# program per problem (BP1 to BP6, and the variants beside them), written by
+# Martin Kronbichler on deal.II's matrix-free operators. CEED/benchmarks runs
+# these same programs for its deal.II numbers.
+#
+# The repository has no releases and states no licence, so the source is not
+# copied into ours: it is fetched at one commit. The version is that commit's
+# date.
+context:
+  version: 2025.9.3
+  # The number as published is the CI workflow run's (`--build-number`,
+  # .github/workflows/publish-stack.yml); this is the fallback for a local build.
+  build: 1
+  # Each folder builds one program, `bench`; installed as ceed-dealii-<folder>.
+  programs: bk5 bp1 bp2 bp3 bp4 bp4_system bp5 bp6 benchmark_detail bps5 bps5_e-vector
+
+package:
+  name: ceed-benchmarks-dealii
+  version: ${{ version }}
+
+source:
+  git: https://github.com/kronbichler/ceed_benchmarks_dealii.git
+  rev: ba03be92bf407db70ad79b6246fd7eca689849cb
+
+build:
+  number: ${{ build }}
+  # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
+  script:
+    # The project takes its compiler flags from the deal.II it finds
+    # (DEAL_II_SETUP_TARGET), which is ours: -O3 -march=native
+    # (../dealii/pixi.toml). Nothing is added here, so the programs and the
+    # library are compiled alike; the grep stops the build if that is not so.
+    # CMAKE_CXX_COMPILER: deal.II's installed configuration also names the
+    # compiler it was built with, by its path in the folder of that build,
+    # which is gone on any other machine and after a cleanup. The compiler is
+    # the one this recipe asks for instead (the same clang).
+    # CMAKE_POLICY_VERSION_MINIMUM: the project asks for CMake 2.8.12, which
+    # CMake 4 no longer accepts without it.
+    - >-
+      cmake -S . -B build -G Ninja
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_C_COMPILER=$CC
+      -DCMAKE_CXX_COMPILER=$CXX
+      -DDEAL_II_DIR=$PREFIX
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    - grep -q -- '-O3 -march=native\|-march=native .*-O3' build/build.ninja
+    - cmake --build build -j${CPU_COUNT}
+    - mkdir -p $PREFIX/bin
+    - for program in ${{ programs }}; do install -m 755 build/$program/bench $PREFIX/bin/ceed-dealii-$program; done
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    # The glibc floor (the workspace's build variants, ../pixi.toml).
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - mpich 5.0.*
+    - dealii ==9.8.0
+  run:
+    - dealii ==9.8.0
+
+tests:
+  - package_contents:
+      bin:
+        - ceed-dealii-bp1
+        - ceed-dealii-bp2
+        - ceed-dealii-bp3
+        - ceed-dealii-bp4
+        - ceed-dealii-bp5
+        - ceed-dealii-bp6
+        - ceed-dealii-bps5
+
+about:
+  homepage: https://github.com/kronbichler/ceed_benchmarks_dealii
+  summary: The CEED bake-off problems on deal.II's matrix-free operators (M. Kronbichler)

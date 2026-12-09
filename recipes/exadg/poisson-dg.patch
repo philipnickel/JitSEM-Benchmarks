@@ -1,0 +1,157 @@
+diff --git a/applications/poisson/sine/application.h b/applications/poisson/sine/application.h
+index 8b8b37ef..d1d7c40d 100644
+--- a/applications/poisson/sine/application.h
++++ b/applications/poisson/sine/application.h
+@@ -126,6 +126,18 @@ public:
+       prm.add_parameter("MultigridCoarseGridPreconditioner",
+                         multigrid_coarse_grid_preconditioner,
+                         "Preconditioner for the linear system on the coarse grid.");
++      // Ours (recipes/compare/exadg/poisson-dg.patch): the defaults are upstream's.
++      prm.add_parameter("Lower", lower, "Lower corner of the cube in each direction.");
++      prm.add_parameter("Upper", upper, "Upper corner of the cube in each direction.");
++      prm.add_parameter("Subdivisions", subdivisions, "Cells per direction before refinement.");
++      prm.add_parameter("DoubledDirections",
++                        doubled_directions,
++                        "M. Kronbichler's doubling mesh (poisson_dg): this many first directions "
++                        "twice as long, with twice the cells; -1: the cube.");
++      prm.add_parameter("NeumannBoundary", neumann_boundary, "Neumann data on the side x = upper.");
++      prm.add_parameter("ZeroOnBoundary", zero_on_boundary, "Zero, not the solution, as Dirichlet data.");
++      prm.add_parameter("PenaltyFactor", penalty_factor, "The interior penalty factor.");
++      prm.add_parameter("RelativeTolerance", relative_tolerance, "Reduction of the residual.");
+     }
+     prm.leave_subsection();
+   }
+@@ -158,10 +170,10 @@ private:
+     this->param.grid.file_name = this->grid_parameters.file_name;
+ 
+     this->param.spatial_discretization = SpatialDiscretization::DG;
+-    this->param.IP_factor              = 1.0e0;
++    this->param.IP_factor              = penalty_factor;
+ 
+     // SOLVER
+-    this->param.solver_data                 = SolverData(1e4, 1e-20, 1e-10, LinearSolver::CG);
++    this->param.solver_data                 = SolverData(1e4, 1e-20, relative_tolerance, LinearSolver::CG);
+     this->param.compute_performance_metrics = true;
+     this->param.preconditioner              = Preconditioner::Multigrid;
+     this->param.multigrid_data.type         = MultigridType::cphMG;
+@@ -189,11 +201,11 @@ private:
+                                                  unsigned int const          global_refinements,
+                                                  std::vector<unsigned int> const &
+                                                    vector_local_refinements) {
+-      double const length = 1.0;
+-      double const left = -length, right = length;
++      double const left = lower, right = upper;
+       // choose a coarse grid with at least 2^dim elements to obtain a non-trivial coarse grid
+       // problem
+-      unsigned int const n_cells_1d = std::max((unsigned int)2, this->n_subdivisions_1d_hypercube);
++      unsigned int const n_cells_1d =
++        std::max({(unsigned int)2, this->n_subdivisions_1d_hypercube, subdivisions});
+ 
+       if(read_external_grid)
+       {
+@@ -201,7 +213,23 @@ private:
+       }
+       else
+       {
+-        if(this->param.grid.element_type == ElementType::Hypercube)
++        if(this->param.grid.element_type == ElementType::Hypercube and doubled_directions >= 0)
++        {
++          std::vector<unsigned int> cells(dim, subdivisions);
++          dealii::Point<dim>        p1, p2;
++          for(unsigned int d = 0; d < dim; ++d)
++          {
++            p1[d] = left;
++            p2[d] = right;
++            if(int(d) < doubled_directions)
++            {
++              cells[d] *= 2;
++              p2[d] = right + (right - left);
++            }
++          }
++          dealii::GridGenerator::subdivided_hyper_rectangle(tria, cells, p1, p2);
++        }
++        else if(this->param.grid.element_type == ElementType::Hypercube)
+         {
+           dealii::GridGenerator::subdivided_hyper_cube(tria, n_cells_1d, left, right);
+         }
+@@ -218,7 +246,7 @@ private:
+         }
+       }
+ 
+-      if(USE_NEUMANN_BOUNDARY)
++      if(neumann_boundary)
+       {
+         for(auto cell : tria)
+         {
+@@ -335,8 +363,12 @@ private:
+     typedef typename std::pair<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
+       pair;
+ 
+-    this->boundary_descriptor->dirichlet_bc.insert(pair(0, new Solution<dim>()));
+-    if(USE_NEUMANN_BOUNDARY)
++    if(zero_on_boundary)
++      this->boundary_descriptor->dirichlet_bc.insert(
++        pair(0, new dealii::Functions::ZeroFunction<dim>(1)));
++    else
++      this->boundary_descriptor->dirichlet_bc.insert(pair(0, new Solution<dim>()));
++    if(neumann_boundary)
+       this->boundary_descriptor->neumann_bc.insert(pair(1, new NeumannBoundary<dim>()));
+   }
+ 
+@@ -382,6 +414,15 @@ private:
+ 
+   bool const read_external_grid = false;
+ 
++  double       lower              = -1.0;
++  double       upper              = 1.0;
++  unsigned int subdivisions       = 1;
++  int          doubled_directions = -1;
++  bool         neumann_boundary   = USE_NEUMANN_BOUNDARY;
++  bool         zero_on_boundary   = false;
++  double       penalty_factor     = 1.0;
++  double       relative_tolerance = 1e-10;
++
+   MeshType                          mesh_type = MeshType::Cartesian;
+   MultigridCoarseGridPreconditioner multigrid_coarse_grid_preconditioner =
+     MultigridCoarseGridPreconditioner::PointJacobi;
+diff --git a/include/exadg/poisson/driver.cpp b/include/exadg/poisson/driver.cpp
+index fc86fd0a..a612e108 100644
+--- a/include/exadg/poisson/driver.cpp
++++ b/include/exadg/poisson/driver.cpp
+@@ -25,6 +25,8 @@
+ #endif
+ 
+ // ExaDG
++#include <cstdlib>
++#include <limits>
+ #include <exadg/operators/throughput_parameters.h>
+ #include <exadg/poisson/driver.h>
+ #include <exadg/utilities/print_functions.h>
+@@ -107,9 +109,24 @@ Driver<dim, Number>::solve()
+   timer_tree.insert({"Poisson", "Right-hand side"}, timer.wall_time());
+ 
+   // solve linear system of equations
+-  timer.restart();
+-  iterations = pde_operator->solve(sol, rhs, 0.0 /* time */);
+-  solve_time += timer.wall_time();
++  // Ours (recipes/compare/exadg/poisson-dg.patch): EXADG_SOLVES solves from the initial
++  // guess, the fastest counting (the slowest process's time); one, upstream's, without it.
++  unsigned int n_solves = 1;
++  if(char const * solves = std::getenv("EXADG_SOLVES"))
++    n_solves = std::max(1, std::atoi(solves));
++  double fastest = std::numeric_limits<double>::max();
++  for(unsigned int i = 0; i < n_solves; ++i)
++  {
++    pde_operator->prescribe_initial_conditions(sol);
++    timer.restart();
++    iterations = pde_operator->solve(sol, rhs, 0.0 /* time */);
++    fastest    = std::min(fastest, dealii::Utilities::MPI::max(timer.wall_time(), mpi_comm));
++  }
++  solve_time += fastest;
++  if(n_solves > 1)
++    pcout << "Fastest of " << n_solves << " solves: dofs " << pde_operator->get_number_of_dofs()
++          << " iterations " << iterations << " seconds " << std::scientific
++          << std::setprecision(6) << fastest << std::defaultfloat << std::endl;
+ 
+   // postprocessing of results
+   timer.restart();

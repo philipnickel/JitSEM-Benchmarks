@@ -1,0 +1,114 @@
+# Four programs of ExaDG for our conda channel (../README.md), built against
+# the deal.II of this workspace (with p4est, which ExaDG requires): the Taylor-Green vortex of its incompressible Navier-Stokes
+# solver, its Poisson solver on the "sine" problem (poisson-dg.patch), and the
+# throughput programs of its Poisson and Navier-Stokes operators.
+#
+# The repository has no releases (GPL-3.0): it is fetched at one commit of
+# master, and the version is that commit's date. ExaDG's master follows
+# deal.II's: this commit needs 9.8 (it does not compile against 9.7.1, though
+# its CMake file asks for 9.7 only; tried 2026-12-03), which is why ../dealii
+# is at 9.8.0.
+context:
+  version: 2026.11.12
+  # The number as published is the CI workflow run's (`--build-number`,
+  # .github/workflows/publish-stack.yml); this is the fallback for a local build.
+  build: 1
+  applications: build/applications
+
+package:
+  name: exadg
+  version: ${{ version }}
+
+source:
+  git: https://github.com/exadg/exadg.git
+  rev: c72fc5e292b06781d8277b6eddef71ffe45cbeeb
+  patches:
+    # Ours, not upstream's. The Taylor-Green program reads two more entries
+    # of "Application" in its input file: MaxNumberOfTimeSteps (upstream runs
+    # to the end time alone; its solver has the limit, the program did not
+    # pass one) and EqualOrderPressure (upstream: the pressure one degree
+    # below the velocity; dgns has both at one degree). Left out of the input
+    # file, the program is upstream's.
+    - steps-and-equal-order.patch
+    # Ours: two things upstream's own builds do not meet. Without Trilinos and
+    # without PETSc in deal.II (ours has neither), ExaDG's branch for the
+    # additive Schwarz matrices does not compile (it names dealii::SparseMatrix
+    # without its number type, and the function behind it needs a distributed
+    # matrix): it now stops with a message when reached, which these three
+    # programs do not. And three calls of pow on deal.II's vectorized numbers
+    # are written std::pow, which is where deal.II declares them: libc++
+    # (macOS) does not find them unqualified, libstdc++ does.
+    - no-trilinos-and-libcxx.patch
+    # Ours: what the comparison of multigrid solves needs to run the Poisson
+    # program "sine" on M. Kronbichler's poisson_dg problem
+    # (applications/benchmarks/ceed_bakeoff/dg-poisson): entries of
+    # "Application" in its input file for the cube's corners, the cells per
+    # direction, his doubling mesh (the first directions twice as long, with
+    # twice the cells), zero (not the solution) on the boundary, no Neumann
+    # side, the penalty factor and the tolerance; and, in the Poisson driver, EXADG_SOLVES
+    # solves timed, the fastest printed. Without them, the program is upstream's.
+    - poisson-dg.patch
+
+build:
+  number: ${{ build }}
+  # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
+  script:
+    # As ../multigrid-dealii/recipe.yaml: the flags are those of the deal.II
+    # found (-O3 -march=native), checked by the grep; the compiler is named
+    # because deal.II's configuration records the one of its own build by a
+    # path that is gone. ExaDG's library is linked into each program
+    # (BUILD_SHARED_LIBS=OFF): nothing but the programs is installed. Its
+    # tests and its documentation are not configured.
+    - >-
+      cmake -S . -B build -G Ninja
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_C_COMPILER=$CC
+      -DCMAKE_CXX_COMPILER=$CXX
+      -DDEAL_II_DIR=$PREFIX
+      -DBUILD_SHARED_LIBS=OFF
+      -DPICKUP_TESTS=OFF
+      -DEXADG_DOCUMENTATION=OFF
+    - grep -q -- '-O3 -march=native\|-march=native .*-O3' build/build.ninja
+    # A target is named after its folder under applications/.
+    - >-
+      cmake --build build -j${CPU_COUNT} --target
+      incompressible_navier_stokes_taylor_green_vortex
+      incompressible_navier_stokes_throughput
+      poisson_throughput
+      poisson_sine
+    - mkdir -p $PREFIX/bin $PREFIX/share/exadg
+    - install -m 755 ${{ applications }}/incompressible_navier_stokes/taylor_green_vortex/solver $PREFIX/bin/exadg-taylor-green
+    - install -m 755 ${{ applications }}/incompressible_navier_stokes/throughput/throughput $PREFIX/bin/exadg-navier-stokes-throughput
+    - install -m 755 ${{ applications }}/poisson/throughput/throughput $PREFIX/bin/exadg-poisson-throughput
+    - install -m 755 ${{ applications }}/poisson/sine/solver $PREFIX/bin/exadg-poisson-sine
+    # Each program takes an input file; upstream's, as a start.
+    - install -m 644 applications/incompressible_navier_stokes/taylor_green_vortex/input.json $PREFIX/share/exadg/taylor-green.json
+    - install -m 644 applications/incompressible_navier_stokes/throughput/input.json $PREFIX/share/exadg/navier-stokes-throughput.json
+    - install -m 644 applications/poisson/throughput/input.json $PREFIX/share/exadg/poisson-throughput.json
+    - install -m 644 applications/poisson/sine/input.json $PREFIX/share/exadg/poisson-sine.json
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    # The glibc floor (the workspace's build variants, ../pixi.toml).
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - mpich 5.0.*
+    - dealii ==9.8.0
+  run:
+    - dealii ==9.8.0
+
+tests:
+  - package_contents:
+      bin:
+        - exadg-taylor-green
+        - exadg-navier-stokes-throughput
+        - exadg-poisson-throughput
+        - exadg-poisson-sine
+
+about:
+  homepage: https://github.com/exadg/exadg
+  license: GPL-3.0-or-later
+  summary: ExaDG's Taylor-Green vortex, Poisson solver and throughput programs on deal.II's matrix-free loops

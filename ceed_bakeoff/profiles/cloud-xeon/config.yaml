@@ -1,0 +1,11 @@
+# Snakemake on the machine machines/cloud-xeon.toml (a cloud container):
+#     snakemake -s ceed_bakeoff/Snakefile --profile ceed_bakeoff/profiles/cloud-xeon
+# Jobs run here, on this machine. A case takes the machine's four processes, and
+# `timing` lets one case run at a time whatever `cores` says.
+config:
+  - machine=cloud-xeon
+cores: 4
+resources:
+  - timing=1
+printshellcmds: true
+keep-going: true

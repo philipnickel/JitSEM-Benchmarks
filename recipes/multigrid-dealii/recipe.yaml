@@ -1,0 +1,86 @@
+# Three programs of M. Kronbichler's multigrid experiments on deal.II, for our
+# conda channel (../README.md): the symmetric interior penalty Laplace operator
+# on discontinuous elements, applied alone (matvec_dg) and in conjugate
+# gradients (solver_dg), both patched to solve the problem stated in
+# ../../ceed_bakeoff/ (source: patches); and the Poisson problem on
+# those elements solved by conjugate gradients with his multigrid
+# (poisson_dg), as upstream has it: there the comparison takes his problem.
+#
+# The repository has no releases (LGPL-2.1): it is fetched at one commit, and
+# the version is that commit's date.
+context:
+  version: 2025.12.11
+  # The number as published is the CI workflow run's (`--build-number`,
+  # .github/workflows/publish-stack.yml); this is the fallback for a local build.
+  build: 3
+  # Each folder builds one program, `bench`; installed as dealii-dg-<name>.
+  # The project's other folders (the solves on continuous elements, on a
+  # shell, on an L) are not built.
+  programs: matvec_dg solver_dg poisson_dg
+
+package:
+  name: multigrid-dealii
+  version: ${{ version }}
+
+source:
+  git: https://github.com/kronbichler/multigrid.git
+  rev: 2ba8dd28f446927469852847e1e52b530984fceb
+  patches:
+    # Ours, not upstream's: it changes what the programs measure, to the
+    # problem the comparison states ("DG-BP3",
+    # ../../ceed_bakeoff/README.md). Upstream meshes a sheared box
+    # halved a direction at a time, and its solver runs the basis on Gauss
+    # nodes only. With the patch the second argument of both programs is the
+    # number of cells per direction n, the mesh is the unit cube in n x n x n
+    # equal cubes, and the solver also runs the basis on Gauss-Lobatto nodes
+    # (DGQ_GL), as the operator alone already did. The lines printed are the
+    # same. poisson_dg is not touched.
+    - unit-cube-and-gauss-lobatto.patch
+    # Ours: the header of the DG operator uses QGauss and QGaussLobatto and
+    # does not include them; up to deal.II 9.7 another header brought them in,
+    # with 9.8 none does.
+    - quadrature-include.patch
+
+build:
+  number: ${{ build }}
+  # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
+  script:
+    # As ../ceed-benchmarks-dealii/recipe.yaml: the flags are those of the
+    # deal.II found (-O3 -march=native), checked by the grep; the compiler is
+    # named because deal.II's configuration records the one of its own build
+    # by a path that is gone.
+    - >-
+      cmake -S . -B build -G Ninja
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_C_COMPILER=$CC
+      -DCMAKE_CXX_COMPILER=$CXX
+      -DDEAL_II_DIR=$PREFIX
+    - grep -q -- '-O3 -march=native\|-march=native .*-O3' build/build.ninja
+    - cmake --build build -j${CPU_COUNT} --target ${{ programs }}
+    - mkdir -p $PREFIX/bin
+    - for program in ${{ programs }}; do install -m 755 build/$program/bench $PREFIX/bin/dealii-dg-${program%_dg}; done
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    # The glibc floor (the workspace's build variants, ../pixi.toml).
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - mpich 5.0.*
+    - dealii ==9.8.0
+  run:
+    - dealii ==9.8.0
+
+tests:
+  - package_contents:
+      bin:
+        - dealii-dg-matvec
+        - dealii-dg-solver
+        - dealii-dg-poisson
+
+about:
+  homepage: https://github.com/kronbichler/multigrid
+  license: LGPL-2.1-or-later
+  summary: The DG Laplace operator on deal.II's matrix-free loops, timed alone and in a multigrid solve (M. Kronbichler)

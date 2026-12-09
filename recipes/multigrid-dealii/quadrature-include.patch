@@ -1,0 +1,13 @@
+diff --git a/common/laplace_operator_dg.h b/common/laplace_operator_dg.h
+index 0c5c715..d02cefc 100644
+--- a/common/laplace_operator_dg.h
++++ b/common/laplace_operator_dg.h
+@@ -23,6 +23,8 @@
+ #ifndef multigrid_laplace_operator_dg_h
+ #define multigrid_laplace_operator_dg_h
+ 
++#include <deal.II/base/quadrature_lib.h>
++
+ #include <deal.II/fe/fe_tools.h>
+ 
+ #include <deal.II/lac/la_parallel_vector.h>

@@ -1,0 +1,11 @@
+# p4est (parallel adaptive meshes as forests of octrees), which deal.II's
+# distributed triangulations stand on. An autotools project: built from
+# recipe.yaml. Not on conda-forge.
+[package]
+name = "p4est"
+version = "2.8.7"
+
+[package.build]
+backend = { name = "pixi-build-rattler-build", version = "*" }
+# conda-forge's MPI variant convention: <prefix>_h<hash>_<build number>.
+build-string-prefix = "mpi_mpich"
