@@ -46,10 +46,9 @@ c_stdlib_version = ["11.0"]
 
 # The pool the packages here take their dependencies from ({ workspace = true }).
 [workspace.dependencies]
-# TEMPORARY, until JitSEM publishes jitsem 2: jitsem from JitSEM's source at one commit (its
-# workspace there takes PETSc, petsc4py, SLEPc, OCCA and MFEM from jitsem-stack). Then:
-# jitsem = ">=2" from the channel.
-jitsem = { git = "https://github.com/philipnickel/JitSEM", rev = "60074233af33c4124edf6e2d9b350dbeb5a9d171", subdirectory = "packages/jitsem" }
+# jitsem as JitSEM publishes it (prefix.dev/philipnickel/jitsem). `pixi update jitsem` takes a
+# newer build; the harness names jitsem's rows by its version and build.
+jitsem = ">=2"
 # MFEM built here for the machine that measures (arch:native), from the recipe in JitSEM-Packaging
 # that the channel's portable build is made from; its gslib, Caliper and libCEED come from there too.
 mfem = { git = "https://github.com/philipnickel/JitSEM-Packaging", rev = "4ea9f40d99fb4cf1ccae65923179c088a1b1b255", subdirectory = "recipes/mfem" }

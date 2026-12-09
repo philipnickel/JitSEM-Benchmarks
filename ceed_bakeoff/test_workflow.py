@@ -99,8 +99,9 @@ def test_the_bp1_study_is_every_size_at_every_degree_with_every_code(tmp_path, m
         "all": 1,
         "total": 27,
     }
-    # A row's file says what it is of: jitsem's the commit, another code's its package.
-    assert f"{tmp_path}/{machine}/bp1/rows/jitsem@{harness.commit()}/p4-n3e5-r4.json" in printed
+    # A row's file says what it is of: jitsem built from source its commit, a package its version.
+    jitsem = harness.commit() or harness.version("jitsem").replace(" ", "-")
+    assert f"{tmp_path}/{machine}/bp1/rows/jitsem@{jitsem}/p4-n3e5-r4.json" in printed
     mfem = harness.version("mfem").replace(" ", "-")
     assert f"{tmp_path}/{machine}/bp1/rows/mfem@{mfem}/p2-n3e6-r4.json" in printed
 
