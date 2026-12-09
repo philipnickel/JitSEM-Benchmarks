@@ -137,66 +137,31 @@ def _discontinuous(number: int, degree: int, mesh: jm.mesh.Mesh) -> Problem:
 
 
 class System:
-    """The system conjugate gradients solve, made once: what a timed solve and a timed
-    application work on.
+    """MFEM's system, made once: what its timed solve and a timed application work on.
 
-    A function of a continuous space holds copies of the unknowns its process shares with
-    others. There are two ways to solve on that, and the right-hand side is in both the load
-    summed over the processes that share an unknown:
-
-    - ``on_functions`` (jitsem): the solver works on such functions, every copy equal, and
-      counts each unknown once. The operator is the form's on them (``mfem.SharedUnknowns``:
-      the kernels, then the sum over the processes put on every copy) with the boundary
-      unknowns held. This is what ``linalg.cg`` puts together at every call.
-    - otherwise (MFEM): the solver works on one copy of each unknown, and the operator is the
-      form's between those (P^T A P, with the exchange between processes inside it) with the
-      boundary unknowns held: what MFEM's ``FormLinearSystem`` makes of a partially assembled
-      form. (Through the bindings FormLinearSystem leaves its operator referring to a list
-      that is gone after the call, so it is put together here.)
+    The solver works on one copy of each unknown, and the operator is the form's between those
+    (P^T A P, with the exchange between processes inside it) with the boundary unknowns held:
+    what MFEM's ``FormLinearSystem`` makes of a partially assembled form. (Through the bindings
+    FormLinearSystem leaves its operator referring to a list that is gone after the call, so it
+    is put together here.) The right-hand side is the load summed over the processes that share
+    an unknown.
     """
 
-    def __init__(self, p: Problem, native: mfem.Operator, on_functions: bool) -> None:
+    def __init__(self, p: Problem, native: mfem.Operator) -> None:
         space = p.space
-        self.comm = space.mesh.GetComm()
-        self._native = native
-        self._space = space
-        # A function of a discontinuous space holds the unknowns its process owns and no
-        # others: the form's operator is the system, the neighbours' values fetched in it.
-        self.on_functions = on_functions or p.dg
-        size = space.GetVSize() if self.on_functions else space.GetTrueVSize()
+        size = space.GetTrueVSize()
         self.rhs, self.unknowns = mfem.Vector(size), mfem.Vector(size)
         self.x, self.y = mfem.Vector(size), mfem.Vector(size)
         np.asarray(self.unknowns)[:] = 0.0
         # Not a constant: the Laplace operators send those to zero.
         np.asarray(self.x)[:] = np.cos(np.arange(size))
-        if p.dg:
-            self.operator = native
-            np.asarray(self.rhs)[:] = p.load.array
-            return
         held = [int(i) for i in p.bc.true_dofs]
         # The held values are zero: nothing of them moves to the right-hand side.
-        if on_functions:
-            self.operator = mfem.SharedUnknowns(space, native, held)
-            np.asarray(self.rhs)[:] = p.load.array
-            self.operator.Sum(self.rhs)
-            self.operator.Copy(self.x)
-            np.asarray(self.rhs)[self.operator.Held()] = 0.0
-        else:
-            self._shared = space.GetProlongationMatrix()
-            self._owned = mfem.RAPOperator(self._shared, native, self._shared)
-            self.operator = mfem.ConstrainedOperator(self._owned, held)
-            p.load.mfem.ParallelAssemble(self.rhs)
-            np.asarray(self.rhs)[held] = 0.0
-
-    def owned(self, vector: mfem.Vector) -> np.ndarray:
-        """One of the system's vectors on the unknowns this process owns."""
-        if not self.on_functions or self.operator is self._native:
-            return np.array(vector)
-        f = jm.Function(self._space)
-        f.array[:] = np.asarray(vector)
-        out = mfem.Vector(self._space.GetTrueVSize())
-        f.mfem.GetTrueDofs(out)
-        return np.array(out)
+        self._shared = space.GetProlongationMatrix()
+        self._owned = mfem.RAPOperator(self._shared, native, self._shared)
+        self.operator = mfem.ConstrainedOperator(self._owned, held)
+        p.load.mfem.ParallelAssemble(self.rhs)
+        np.asarray(self.rhs)[held] = 0.0
 
     def apply(self) -> None:
         """The operator once, as a step of the solver applies it: the exchange included."""
@@ -204,12 +169,15 @@ class System:
 
 
 class Jitsem:
-    """The problem on jitsem: the form's kernels on the continuous space, and the conjugate
-    gradient iteration of ``linalg.cg``.
+    """The problem on jitsem: the form's kernels, and conjugate gradients as a PETSc KSP made
+    once (``jitsem.linalg.petsc.ksp``) of type ``jitsem_cg``, the vector work of a step in the
+    operator's pass where it can be.
 
-    The iteration is called on the system made once (`System`), not through ``linalg.cg``,
-    which makes that system at every call: the other codes' programs time their solver's
-    steps only. ``test_bps.py`` holds the two to the same solution.
+    On a continuous space the KSP is on the space's DM: its vectors hold each unknown once and
+    leave out the boundary unknowns, which PETSc keeps at their values (constrained in the DM's
+    sections), and its matrix applies the form's kernels between the rest. PETSc's options under
+    ``bp_`` decide the solve (``-bp_ksp_type cg`` for PETSc's own KSPCG, ``-bp_ksp_monitor``,
+    ``-bp_ksp_view``).
     """
 
     name = "jitsem"
@@ -218,46 +186,7 @@ class Jitsem:
         self.problem = p
         self.operator = fem.operator(p.form, bcs=[] if p.bc is None else [p.bc])
         self.solution = jm.Function(p.space)
-        self.system = System(p, self.operator.native, on_functions=True)
-
-    def solve(self, iterations: int, tol: float = 0.0) -> int:
-        """Conjugate gradients from zero: ``iterations`` steps at most. The steps taken."""
-        system = self.system
-        np.asarray(system.unknowns)[:] = 0.0
-        taken, _, _, _, _ = mfem.conjugate_gradient(
-            system.comm,
-            system.operator,
-            None,
-            system.rhs,
-            system.unknowns,
-            tol,
-            0.0,
-            iterations,
-            False,
-        )
-        self.solution.array[:] = np.asarray(system.unknowns)
-        return taken
-
-    def apply(self) -> None:
-        self.system.apply()
-
-
-class Ksp:
-    """The problem on jitsem with PETSc's conjugate gradients (``jitsem.linalg.petsc.ksp``).
-
-    The KSP is on the space's DM: its vectors hold each unknown once and leave out the boundary
-    unknowns, which PETSc keeps at their values (constrained in the DM's sections), and its
-    matrix applies the form's kernels between the rest. PETSc's options under ``bp_`` decide
-    the solve (``-bp_ksp_type``, ``-bp_ksp_monitor``, ``-bp_ksp_view``).
-    """
-
-    name = "jitsem-ksp"
-
-    def __init__(self, p: Problem) -> None:
-        self.problem = p
-        self.operator = fem.operator(p.form, bcs=[] if p.bc is None else [p.bc])
-        self.solution = jm.Function(p.space)
-        self.ksp = petsc.ksp(self.operator, prefix="bp_")
+        self.ksp = petsc.ksp(self.operator, prefix="bp_", options={"ksp_type": "jitsem_cg"})
         self.matrix = self.ksp.getOperators()[0]
         self.x, self.y = self.matrix.createVecs()
         # Not a constant: the Laplace operators send those to zero.
@@ -316,7 +245,7 @@ class Mfem:
         self.form.AddDomainIntegrator(integrator)
         self.form.Assemble()
         self.solution = jm.Function(space)
-        self.system = System(p, self.form, on_functions=False)
+        self.system = System(p, self.form)
         self._solver = mfem.CGSolver(space.mesh.GetComm())
         self._solver.SetOperator(self.system.operator)
         self._solver.SetPrintLevel(-1)
@@ -335,4 +264,4 @@ class Mfem:
         self.system.apply()
 
 
-CODES = {"jitsem": Jitsem, "jitsem-ksp": Ksp, "mfem": Mfem}
+CODES = {"jitsem": Jitsem, "mfem": Mfem}

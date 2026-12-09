@@ -1,9 +1,10 @@
 """The bake-off on jitsem: the form's kernels on the continuous space (or the discontinuous one of
-the DG problems), and the conjugate gradient
-iteration of ``linalg.cg`` on the system made once.
+the DG problems), and conjugate gradients as a PETSc KSP made once (``jitsem.linalg.petsc.ksp``,
+of type ``jitsem_cg``: the vector work of a step in the operator's pass where it can be).
 
-``linalg.cg`` makes its system at every call; the other frameworks time their solver's steps
-only, so the iteration is called here on a system made once.
+On a continuous space the KSP is on the space's DM: its vectors hold each unknown once and leave
+out the boundary unknowns. PETSc's options under ``bp_`` act on it (``-bp_ksp_type cg`` for
+PETSc's own KSPCG, ``-bp_ksp_view``).
 """
 
 from importlib import metadata
@@ -11,9 +12,10 @@ from importlib import metadata
 import numpy as np
 import ufl
 from jitsem.forms import kernels
+from jitsem.linalg import petsc
 
 import jitsem as jm
-from jitsem import fem, mfem
+from jitsem import fem
 
 #: The ``device`` setting: the kernel backend of that name (jitsem.forms.kernels), until jitsem
 #: has devices of its own: each one named, none chosen for you. ``occa``: the compiled kernels
@@ -26,10 +28,7 @@ PRECISIONS = ("f64",)
 class Jitsem:
     """The problem ``spec`` on jitsem's ``device`` in ``precision``."""
 
-    differs = (
-        "the iteration of linalg.cg on a system made once; linalg.cg itself makes that "
-        "system at every call"
-    )
+    differs = "conjugate gradients as a PETSc KSP of type jitsem_cg, made once"
 
     def __init__(self, spec, device: str, precision: str) -> None:
         if device not in DEVICES:
@@ -65,23 +64,7 @@ class Jitsem:
 
         self.space = space
         self.unknowns = space.numDofs
-        self.operator = fem.operator(a, bcs=[bc])
-        self.solution = jm.Function(space)
-
-        # The solver works on functions of the space, whose copies of an unknown shared with
-        # other processes are equal: the form's kernels, then the sum over the processes put
-        # on every copy (mfem.SharedUnknowns), with the boundary unknowns held at zero.
-        size = space.GetVSize()
-        self.rhs, self.x = mfem.Vector(size), mfem.Vector(size)
-        self.ax, self.y = mfem.Vector(size), mfem.Vector(size)
-        held = [int(i) for i in bc.true_dofs]
-        self.system = mfem.SharedUnknowns(space, self.operator.native, held)
-        np.asarray(self.rhs)[:] = load.array
-        self.system.Sum(self.rhs)
-        np.asarray(self.rhs)[self.system.Held()] = 0.0
-        # What apply() applies the operator to: not a constant, which Laplace sends to zero.
-        np.asarray(self.ax)[:] = np.cos(np.arange(size))
-        self.system.Copy(self.ax)
+        self._made(fem.operator(a, bcs=[bc]), load)
 
     def _discontinuous(self, spec, mesh) -> None:
         """The DG problem: degree p on each cell on Gauss-Lobatto nodes, p + 1 Gauss points on
@@ -110,26 +93,24 @@ class Jitsem:
 
         self.space = space
         self.unknowns = space.numDofs
-        self.operator = fem.operator(a)
-        self.solution = jm.Function(space)
-        # A function of a discontinuous space holds the unknowns its process owns and no
-        # others: the form's operator is the system, the neighbours' values fetched in it.
-        size = space.GetVSize()
-        self.rhs, self.x = mfem.Vector(size), mfem.Vector(size)
-        self.ax, self.y = mfem.Vector(size), mfem.Vector(size)
-        self.system = self.operator.native
-        np.asarray(self.rhs)[:] = load.array
-        np.asarray(self.ax)[:] = np.cos(np.arange(size))
+        self._made(fem.operator(a), load)
+
+    def _made(self, operator, load) -> None:
+        """The KSP of ``operator``, made once, and the vectors a timed application works on."""
+        self.operator, self.load = operator, load
+        self.solution = jm.Function(self.space)
+        self.ksp = petsc.ksp(operator, prefix="bp_", options={"ksp_type": "jitsem_cg"})
+        self.matrix = self.ksp.getOperators()[0]
+        self.x, self.y = self.matrix.createVecs()
+        # What apply() applies the operator to: not a constant, which Laplace sends to zero.
+        self.x.array[:] = np.cos(np.arange(self.x.getLocalSize()))
 
     def solve(self, iterations: int) -> int:
         """Conjugate gradients from zero, exactly ``iterations`` steps. The steps taken."""
-        np.asarray(self.x)[:] = 0.0
-        taken, _, _, _, _ = mfem.conjugate_gradient(
-            self.comm, self.system, None, self.rhs, self.x, 0.0, 0.0, iterations, False
-        )
-        self.solution.array[:] = np.asarray(self.x)
-        return taken
+        self.ksp.setTolerances(rtol=0.0, atol=0.0, max_it=iterations)
+        self.solution.array[:] = 0.0
+        return petsc.solve(self.ksp, self.load, self.solution)
 
     def apply(self) -> None:
-        """The operator once, as a step of the solver applies it: the exchange included."""
-        self.system.Mult(self.ax, self.y)
+        """The KSP's matrix once, as a step of the solver applies it: the exchange included."""
+        self.matrix.mult(self.x, self.y)

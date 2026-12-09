@@ -7,10 +7,11 @@ the log is what libCEED's post-processing reads.
 import bps
 import numpy as np
 import pytest
+from jitsem.linalg import petsc
 
 import jitsem as jm
 import run
-from jitsem import fem, linalg
+from jitsem import fem, mfem
 
 # The bake-off problems are timed on the kernels.
 pytestmark = pytest.mark.kernels
@@ -31,48 +32,38 @@ def test_the_unknowns_are_the_nodes_of_the_cube_times_the_components(sides):
     assert problem.points == (3 if problem.number in bps.LOBATTO else 4)
 
 
-def test_both_operators_are_the_same(sides):
-    _, ours, theirs = sides
-    # The same input: ours is a function, with its copies; theirs the owned unknowns of it.
-    np.asarray(theirs.system.x)[:] = ours.system.owned(ours.system.x)
-    ours.apply()
-    theirs.apply()
-    mine, other = ours.system.owned(ours.system.y), np.asarray(theirs.system.y)
-    size = np.abs(other).max()
-    assert size > 1e-6
-    assert np.abs(mine - other).max() < 1e-12 * size
-
-
-def test_an_application_leaves_the_boundary_unknowns_as_they_were(sides):
-    problem, ours, _ = sides
-    ours.apply()
-    held = problem.bc.true_dofs
-    y, x = ours.system.owned(ours.system.y), ours.system.owned(ours.system.x)
-    assert np.array_equal(y[held], x[held])
-
-
-def test_the_timed_solve_is_the_solve_of_linalg_cg(sides):
-    """The script calls the iteration on a system made once; a user calls ``linalg.cg``."""
+def test_the_timed_solve_is_a_solve_of_the_solver_containers(sides):
+    """The script calls a KSP made once; a user solves with ``jm.CG``."""
     problem, ours, _ = sides
     steps = ours.solve(200, 1e-10)
     asked = jm.Function(problem.space)
-    info = linalg.cg(ours.operator, problem.load, asked, tol=1e-10, maxiter=200)
+    info = jm.CG(rtol=1e-10, maxIterations=200, relativeTo="rhs").solve(
+        ours.operator, problem.load, asked
+    )
     assert info.iterations == steps
-    assert fem.norm(ours.solution - asked) < 1e-12 * fem.norm(asked)
+    # Both to a residual of 1e-10 of the load, by different roundings (jitsem_cg and KSPCG).
+    assert fem.norm(ours.solution - asked) < 1e-9 * fem.norm(asked)
 
 
 def test_petscs_conjugate_gradients_take_the_same_steps_to_the_same_solution(sides):
-    """``bps.Ksp``: a KSP on the space's DM, whose vectors leave out the boundary unknowns."""
+    """``jitsem_cg`` (the vector work in the operator's pass) and PETSc's KSPCG: one iteration."""
     problem, ours, _ = sides
-    through = bps.Ksp(problem)
-    assert through.solve(200, 1e-10) == ours.solve(200, 1e-10)
-    assert fem.norm(through.solution - ours.solution) < 1e-12 * fem.norm(ours.solution)
-    assert through.solve(5) == 5 == ours.solve(5)
-    assert fem.norm(through.solution - ours.solution) < 1e-12 * fem.norm(ours.solution)
+    theirs = petsc.ksp(ours.operator, prefix="bp_petsc_", options={"ksp_type": "cg"})
+    found = jm.Function(problem.space)
+
+    def solved(iterations, tol=0.0):
+        theirs.setTolerances(rtol=tol, atol=0.0, max_it=iterations)
+        found.assign(0.0)
+        return petsc.solve(theirs, problem.load, found)
+
+    assert solved(200, 1e-10) == ours.solve(200, 1e-10)
+    assert fem.norm(found - ours.solution) < 1e-12 * fem.norm(ours.solution)
+    assert solved(5) == 5 == ours.solve(5)
+    assert fem.norm(found - ours.solution) < 1e-12 * fem.norm(ours.solution)
     held = len(problem.bc.true_dofs)
-    assert held > 0 and through.x.getLocalSize() == problem.space.GetTrueVSize() - held
-    through.apply()
-    assert through.y.norm() > 1e-6
+    assert held > 0 and ours.x.getLocalSize() == problem.space.GetTrueVSize() - held
+    ours.apply()
+    assert ours.y.norm() > 1e-6
 
 
 def test_both_converge_in_the_same_number_of_steps_to_the_same_solution(sides):
@@ -96,7 +87,9 @@ def test_the_boundary_unknowns_stay_at_zero(sides):
     problem, ours, _ = sides
     ours.solve(5)
     # Among the unknowns the process owns: `bc.true_dofs` numbers those, not the function's.
-    assert not ours.system.owned(ours.system.unknowns)[problem.bc.true_dofs].any()
+    owned = mfem.Vector(problem.space.GetTrueVSize())
+    ours.solution.mfem.GetTrueDofs(owned)
+    assert not np.asarray(owned)[problem.bc.true_dofs].any()
 
 
 def test_the_mass_problems_project_the_load():
@@ -174,13 +167,16 @@ def test_a_dg_problem_has_each_cells_own_unknowns_and_holds_none(discontinuous):
     assert problem.bc is None
 
 
-def test_the_timed_dg_solve_is_the_solve_of_linalg_cg(discontinuous):
+def test_the_timed_dg_solve_is_a_solve_of_the_solver_containers(discontinuous):
     problem, ours = discontinuous
     steps = ours.solve(200, 1e-10)
     asked = jm.Function(problem.space)
-    info = linalg.cg(ours.operator, problem.load, asked, tol=1e-10, maxiter=200)
+    info = jm.CG(rtol=1e-10, maxIterations=200, relativeTo="rhs").solve(
+        ours.operator, problem.load, asked
+    )
     assert info.iterations == steps
-    assert fem.norm(ours.solution - asked) < 1e-12 * fem.norm(asked)
+    # Both to a residual of 1e-10 of the load, by different roundings (jitsem_cg and KSPCG).
+    assert fem.norm(ours.solution - asked) < 1e-9 * fem.norm(asked)
 
 
 def test_the_dg_mass_problem_projects_the_load():
