@@ -1,0 +1,13 @@
+# The UKRI benchmark on DOLFINx (github.com/ukri-bench/benchmark-dolfinx): a
+# matrix-free Laplace operator on hexahedra with sum factorisation, in a
+# conjugate gradient loop. What FEniCSx's numbers in the bake-off are measured
+# with (../../ceed_bakeoff/). Its CMake project is in src/ and runs
+# FFCx while building: built from recipe.yaml.
+[package]
+name = "benchmark-dolfinx"
+version = "2026.11.27"
+
+[package.build]
+backend = { name = "pixi-build-rattler-build", version = "*" }
+# conda-forge's MPI variant convention: <prefix>_h<hash>_<build number>.
+build-string-prefix = "mpi_mpich"

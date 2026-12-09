@@ -1,0 +1,13 @@
+# One machine the bake-off is measured on (see m3pro.toml for what is here).
+description = "Laptop, Intel Core i7-1185G7 (Tiger Lake, 4 cores, AVX-512), 32 GB, Linux"
+# MPI processes of a run: the four cores, one process on each. Nothing is left
+# for everything else, so the machine is otherwise idle during a run.
+processes = 4
+# What starts a program on those processes; {processes} is filled in. Each
+# process is bound to a core of its own (MPICH's hydra): unbound, whole jobs
+# of the same runs differed by a quarter on this machine (2026-12-05).
+launch = ["mpiexec", "-bind-to", "core", "-n", "{processes}"]
+# A case starts once the package is under this many degrees Celsius (at most a
+# minute is waited): after 40 s at full load the laptop is throttled and what
+# runs next is 20 to 27 % slower (2026-12-05). The row keeps the temperature.
+cool_below = 60

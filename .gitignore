@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# pixi environments
+.pixi/
+# Benchmark results and pictures never go in git: they live outside the repository.
+results/
+# Hydra's run folders (the bake-off problems' main.py)
+outputs/
+multirun/
+*.png

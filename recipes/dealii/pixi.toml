@@ -1,0 +1,79 @@
+# deal.II: upstream release 9.8.0 (tag v9.8.0), no source patches. One of the
+# codes jitsem is compared with on the CEED bake-off problems
+# (../../ceed_bakeoff/): nothing of ours is built on it.
+#
+# Only what the bake-off drivers (kronbichler/ceed_benchmarks_dealii) use:
+# MPI, p4est, and deal.II's own matrix-free operators. Everything else is off,
+# which also keeps the build as short as a deal.II build gets.
+[package]
+name = "dealii"
+version = "9.8.0"
+description = "deal.II 9.8.0 (MPI, p4est, bundled Kokkos and Boost), release build, shared"
+license = "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+
+
+[package.build]
+backend = { name = "pixi-build-cmake", version = "*" }
+source = { git = "https://github.com/dealii/dealii.git", tag = "v9.8.0" }
+# Never published: the comparison workspace builds it from here (../pixi.toml), and pixi
+# rebuilds it when this folder changes, so there is no build number to raise.
+# conda-forge's MPI variant convention, as mfem has it.
+build-string-prefix = "mpi_mpich"
+
+[package.build.config]
+compilers = ["c", "cxx"]
+extra-args = [
+  # deal.II's own default is DebugRelease: both libraries, twice the build.
+  "-DCMAKE_BUILD_TYPE=Release",
+  # deal.II appends the flags given here after its own (cmake/setup_finalize.cmake),
+  # so these win over its -O2.
+  # -march=native: the processor of the building machine (../README.md,
+  # "Compiler flags"); it also sets the width of deal.II's VectorizedArray.
+  "-DDEAL_II_CXX_FLAGS=-march=native",
+  "-DDEAL_II_CXX_FLAGS_RELEASE=-O3",
+  # Only the features named here: nothing is taken because it happens to be
+  # in the build environment.
+  "-DDEAL_II_ALLOW_AUTODETECTION=OFF",
+  "-DDEAL_II_WITH_MPI=ON",
+  "-DMPI_C_COMPILER=$PREFIX/bin/mpicc",
+  "-DMPI_CXX_COMPILER=$PREFIX/bin/mpicxx",
+  "-DDEAL_II_WITH_P4EST=ON",
+  "-DP4EST_DIR=$PREFIX",
+  "-DDEAL_II_WITH_ZLIB=ON",
+  "-DDEAL_II_WITH_LAPACK=ON",
+  # The environment's BLAS and LAPACK, not the operating system's.
+  "-DBLAS_LIBRARIES=$PREFIX/lib/libblas$SHLIB_EXT",
+  "-DLAPACK_LIBRARIES=$PREFIX/lib/liblapack$SHLIB_EXT",
+  # No Fortran compiler is asked for: deal.II would otherwise take one from
+  # the operating system if it has one (Arch Linux: /usr/bin/f95) to find out
+  # how BLAS and LAPACK name their routines, which fails against the
+  # environment's clang and leaves the names wrong (DAXPY for daxpy_).
+  # Without one it uses GNU's naming, which is conda-forge's.
+  "-DFortran_CHECKED=TRUE",
+  "-DDEAL_II_Fortran_COMPILER_WORKS=FALSE",
+  # Kokkos and Boost are required. The copies in deal.II's source are the
+  # versions this release was tested with, and are installed under
+  # include/deal.II/bundled, beside nothing else.
+  "-DDEAL_II_WITH_KOKKOS=ON",
+  "-DDEAL_II_FORCE_BUNDLED_KOKKOS=ON",
+  "-DDEAL_II_FORCE_BUNDLED_BOOST=ON",
+  # The comparison is one thread per MPI process.
+  "-DDEAL_II_WITH_TBB=OFF",
+  "-DDEAL_II_WITH_TASKFLOW=OFF",
+  "-DDEAL_II_WITH_COMPLEX_VALUES=OFF",
+  "-DDEAL_II_COMPONENT_EXAMPLES=OFF",
+]
+
+# Versions and paths are in the workspace's pool (../../pixi.toml).
+[package.host-dependencies]
+mpich = { workspace = true }
+p4est = { workspace = true }
+zlib = { workspace = true }
+libblas = { workspace = true }
+liblapack = { workspace = true }
+
+# deal.II's headers include p4est's, and its CMake configuration names the
+# libraries, so a driver built on it needs them too.
+[package.run-dependencies]
+p4est = { workspace = true }
+zlib = { workspace = true }

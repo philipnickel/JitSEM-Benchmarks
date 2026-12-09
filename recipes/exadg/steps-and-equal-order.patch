@@ -1,0 +1,48 @@
+diff --git a/applications/incompressible_navier_stokes/taylor_green_vortex/application.h b/applications/incompressible_navier_stokes/taylor_green_vortex/application.h
+index 0aba3ea1..acc7760d 100644
+--- a/applications/incompressible_navier_stokes/taylor_green_vortex/application.h
++++ b/applications/incompressible_navier_stokes/taylor_green_vortex/application.h
+@@ -132,6 +132,12 @@ public:
+       prm.add_parameter("ReynoldsNumber", Re, "Reynolds number (ignored if Inviscid = true)");
+       prm.add_parameter("WriteRestart", write_restart, "Should restart files be written?");
+       prm.add_parameter("ReadRestart", read_restart, "Is this a restarted simulation?");
++      prm.add_parameter("MaxNumberOfTimeSteps",
++                        max_number_of_time_steps,
++                        "Stop after this many time steps, whatever the time.");
++      prm.add_parameter("EqualOrderPressure",
++                        equal_order_pressure,
++                        "Pressure of the velocity's degree instead of one lower?");
+     }
+     prm.leave_subsection();
+   }
+@@ -170,6 +176,7 @@ private:
+     // PHYSICAL QUANTITIES
+     this->param.start_time = start_time;
+     this->param.end_time   = end_time;
++    this->param.max_number_of_time_steps = max_number_of_time_steps;
+     this->param.viscosity  = viscosity;
+ 
+ 
+@@ -206,7 +213,8 @@ private:
+     // SPATIAL DISCRETIZATION
+     this->param.grid.triangulation_type = TriangulationType::Distributed;
+     this->param.spatial_discretization  = SpatialDiscretization::L2;
+-    this->param.degree_p                = DegreePressure::MixedOrder;
++    this->param.degree_p =
++      equal_order_pressure ? DegreePressure::EqualOrder : DegreePressure::MixedOrder;
+ 
+     // mapping
+     if(mesh_type == MeshType::Cartesian)
+@@ -563,6 +571,12 @@ private:
+   bool write_restart = false;
+   bool read_restart  = false;
+ 
++  // stop after this many time steps (upstream: the end time alone)
++  unsigned int max_number_of_time_steps = 2147483647;
++
++  // pressure of the velocity's degree (upstream: one lower)
++  bool equal_order_pressure = false;
++
+   double const V_0                 = 1.0;
+   double const L                   = 1.0;
+   double const p_0                 = 0.0;

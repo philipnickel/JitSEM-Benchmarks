@@ -1,0 +1,9 @@
+# One machine the bake-off is measured on. The file's name is the machine's
+# name: results/<name>/ holds its rows. What is here is what differs between
+# machines and has to stand beside a number; compilers, flags and versions are
+# the channel's and the same everywhere (JitSEM's recipes/README.md).
+description = "MacBook Pro, Apple M3 Pro (5 performance and 6 efficiency cores), 18 GB"
+# MPI processes of a run: the performance cores, less one for everything else.
+processes = 4
+# What starts a program on those processes; {processes} is filled in.
+launch = ["mpiexec", "-n", "{processes}"]

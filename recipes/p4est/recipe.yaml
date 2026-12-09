@@ -1,0 +1,78 @@
+# p4est for our conda channel (../README.md): forests of octrees in parallel,
+# with its own copy of libsc. deal.II needs it for
+# parallel::distributed::Triangulation, which the bake-off drivers use
+# (kronbichler/ceed_benchmarks_dealii). Not on conda-forge.
+#
+# Built from the release tarball, which holds libsc and a generated configure
+# (the git repository holds neither). The configure options are the ones of
+# deal.II's doc/external-libs/p4est-setup.sh, for its optimized build.
+context:
+  version: 2.8.7
+  # The number as published is the CI workflow run's (`--build-number`,
+  # .github/workflows/publish-stack.yml); this is the fallback for a local build.
+  build: 0
+
+package:
+  name: p4est
+  version: ${{ version }}
+
+source:
+  url: https://p4est.github.io/release/p4est-${{ version }}.tar.gz
+  sha256: 0a1e912f3529999ca6d62fee335d51f24b5650b586e95a03ef39ebf73936d7f4
+
+build:
+  number: ${{ build }}
+  # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
+  script:
+    # The tarball's config.sub and config.guess may be older than the platform
+    # (arm64 macOS): take the current ones, as conda-forge's recipes do.
+    - find . -name config.sub -exec cp $BUILD_PREFIX/share/gnuconfig/config.sub {} \;
+    - find . -name config.guess -exec cp $BUILD_PREFIX/share/gnuconfig/config.guess {} \;
+    # mpicc calls the compiler MPICH was built with (GCC's name on linux-64)
+    # unless told otherwise; the workspace compiler is clang.
+    - export MPICH_CC="${CC}"
+    # -march=native: the processor of the building machine (../README.md,
+    # "Compiler flags").
+    # --without-blas: libsc's dense matrices are not used by deal.II.
+    # --disable-vtk-binary: p4est's own VTK output as text; not used either.
+    - >-
+      ./configure --prefix=$PREFIX CC=$PREFIX/bin/mpicc
+      CFLAGS="${CFLAGS} -O3 -march=native" LDFLAGS="${LDFLAGS}"
+      --enable-mpi --enable-shared --disable-static
+      --disable-vtk-binary --without-blas
+    - make -j${CPU_COUNT}
+    - make install
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    # The glibc floor (the workspace's build variants, ../pixi.toml).
+    - ${{ stdlib('c') }}
+    - make
+    - gnuconfig
+  host:
+    - mpich 5.0.*
+    - zlib 1.3.*
+  run_exports:
+    # No ABI promise between releases.
+    - ${{ pin_subpackage('p4est', upper_bound='x.x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - p4est.h
+        - p8est.h
+        - p4est_config.h
+        - sc.h
+      lib:
+        - p4est
+        - sc
+  - script:
+      # Built with MPI: deal.II refuses a serial p4est.
+      - grep -q 'define P4EST_ENABLE_MPI' $PREFIX/include/p4est_config.h
+
+about:
+  homepage: https://www.p4est.org
+  license: GPL-2.0-or-later
+  license_file: COPYING
+  summary: Parallel adaptive mesh refinement on forests of octrees (MPI build, with libsc)

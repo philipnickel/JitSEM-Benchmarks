@@ -1,0 +1,27 @@
+# A STUB, never run (2026-12-05): Snakemake on LUMI, each case a SLURM job.
+#     snakemake -s ceed_bakeoff/Snakefile --profile ceed_bakeoff/profiles/lumi
+# Before its first use:
+# - the executor is a package of its own, snakemake-executor-plugin-slurm
+#   (bioconda), which the environment does not have yet;
+# - the account below is a placeholder, and the partition and the processes of
+#   machines/lumi.toml are a guess at one LUMI-C node;
+# - the environment has to exist there (the channel's linux-64 packages are
+#   built with -march=native on the machine that published them: JitSEM's
+#   recipes/README.md, "Compiler flags").
+# A case's rule asks for `tasks` processes (the machine file's), and the
+# machine's launch line starts the programs on them with srun. Every job has
+# nodes of its own, so cases need not wait for one another: `timing` is as
+# large as `jobs`.
+config:
+  - machine=lumi
+executor: slurm
+jobs: 8
+resources:
+  - timing=8
+default-resources:
+  - slurm_account=project_465000000
+  - slurm_partition=standard
+  - runtime=30
+  - nodes=1
+printshellcmds: true
+keep-going: true

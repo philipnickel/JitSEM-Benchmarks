@@ -1,0 +1,147 @@
+"""A study of the bake-off as a workflow: each case once, then the table and the picture.
+
+    pixi run --as-is \\
+        snakemake -s ceed_bakeoff/Snakefile \\
+        --profile ceed_bakeoff/profiles/tigerlake
+
+A study is a file in sweeps/ (bp1.yaml unless `--configfile` names another):
+a problem, degrees, sizes, codes. A profile is a machine: its file in
+machines/, and how jobs are run there. For the study and the machine it writes
+
+    results/<machine>/<study>/rows/<code>@<built>/p<degree>-n<nodes>-r<processes>.json
+    results/<machine>/<study>/rows.csv      the rows of what is installed now
+    results/<machine>/<study>/<problem>.png drawn
+
+A row's file is named by everything it is of: the machine, the code and what it
+was built from (`built`: for jitsem the JitSEM commit, for another code its
+package's version and build), the degree, the size and the processes. A case
+that has its row is not run again. So after `pixi update jitsem` only jitsem's
+cases run, the other codes' rows stay as they are until their own packages
+change, and a study that was stopped, or has got a size or a code more, runs
+what is missing. The rows of earlier builds stay in their folders. To measure
+again what has a row, say so: `--forcerun case`, or delete the rows concerned.
+
+Timing runs are the owner's to start (README.md). `-n` shows what would run.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(workflow.basedir)
+sys.path.insert(0, str(HERE))
+import harness  # noqa: E402
+
+
+configfile: HERE / "sweeps" / "bp1.yaml"
+
+
+if "machine" not in config:
+    raise SystemExit("no machine: use a profile (profiles/<machine>), or --config machine=<name>")
+WHERE = harness.machine(config["machine"])
+DG = bool(config.get("dg", False))
+NAME = f"{'dg-' if DG else ''}bp{config['problem']}"
+#: The folder of this study's results on this machine. `results=<folder>` puts
+#: the machines' folders elsewhere (the tests do).
+OUT = Path(config.get("results", HERE / "results")) / WHERE.name / config["study"]
+
+
+def has(code: str, degree: int, nodes: str) -> bool:
+    """Whether the code ``code`` has a program for this case."""
+    case = harness.Case(config["problem"], degree, float(nodes), DG)
+    try:
+        harness.CODES[code].programs(case, WHERE, Path("<scratch>"))
+    except NotImplementedError:
+        return False
+    return True
+
+
+def built(code: str) -> str:
+    """What the code ``code`` is built from, as a word of a file name.
+
+    jitsem built from JitSEM's source is said by its commit (pixi.lock); any
+    other code, and jitsem from the channel, by its package's version and build.
+    """
+    if code == "jitsem" and harness.commit():
+        return harness.commit()
+    package, _ = harness.CODES[code].of(harness.Case(config["problem"], 1, 1.0, DG))
+    return harness.version(package).replace(" ", "-")
+
+
+#: The rows of the study, in the order of its table: by degree, then size, then code.
+ROWS = [
+    OUT / "rows" / f"{code}@{built(code)}" / f"p{degree}-n{nodes}-r{WHERE.processes}.json"
+    for degree in sorted(config["degrees"])
+    for nodes in sorted(config["nodes"], key=float)
+    for code in config["codes"]
+    if has(code, degree, nodes)
+]
+
+
+wildcard_constraints:
+    code="[a-z]+(-[a-z]+)*",
+    degree=r"\d+",
+    nodes=r"[0-9.]+(e\+?[0-9]+)?",
+    built="[^/@]+",
+    ranks=r"\d+",
+
+
+localrules:
+    all,
+    table,
+    picture,
+
+
+rule all:
+    input:
+        OUT / "rows.csv",
+        OUT / f"{NAME}.png",
+
+
+rule case:
+    """One case with one code: the fastest of `repeats` runs, as a row."""
+    output:
+        OUT / "rows" / "{code}@{built}" / "p{degree}-n{nodes}-r{ranks}.json",
+    params:
+        dg="--dg" if DG else "",
+        problem=config["problem"],
+        repeats=config["repeats"],
+        machine=WHERE.name,
+    # The machine's MPI processes: its cores here, the tasks of a SLURM job on a
+    # cluster. The programs are started on them by the machine's launch line.
+    threads: WHERE.processes
+    resources:
+        tasks=WHERE.processes,
+        # One of the profile's `timing`: where that is 1, a timed run has the
+        # machine to itself.
+        timing=1,
+    shell:
+        "{sys.executable} {HERE}/job.py --machine {params.machine} --code {wildcards.code}"
+        " --problem {params.problem} {params.dg} --degree {wildcards.degree}"
+        " --nodes {wildcards.nodes} --repeats {params.repeats} --out {output}"
+
+
+rule table:
+    """The rows of the study as one table, in the order of the study."""
+    input:
+        ROWS,
+    output:
+        OUT / "rows.csv",
+    run:
+        rows = [json.loads(Path(path).read_text()) for path in input]
+        harness.append(rows, Path(output[0]), harness.STUDY_COLUMNS)
+
+
+rule picture:
+    """Throughput against size, a panel per degree (plot.py)."""
+    input:
+        OUT / "rows.csv",
+    output:
+        OUT / f"{NAME}.png",
+    params:
+        dg="--dg" if DG else "",
+        problem=config["problem"],
+        machine=WHERE.name,
+    shell:
+        "{sys.executable} {HERE}/plot.py --machine {params.machine} --problem {params.problem}"
+        " {params.dg} --rows {input} --out {output}"

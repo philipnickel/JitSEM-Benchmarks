@@ -1,0 +1,7 @@
+# As JitSEM's ruff.toml, so that code moved between the two keeps its shape.
+line-length = 100
+target-version = "py312"
+src = ["ceed_bakeoff"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]

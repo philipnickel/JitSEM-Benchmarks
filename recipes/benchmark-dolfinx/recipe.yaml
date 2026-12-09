@@ -1,0 +1,89 @@
+# The DOLFINx benchmark for our conda channel (../README.md): the program
+# `bench_dolfinx`, built against conda-forge's DOLFINx 0.11.
+#
+# The repository's only tag is for DOLFINx 0.10; its main branch is the one
+# for 0.11 (its README), so the source is fetched at one commit of main. The
+# version is that commit's date. Licence MIT (its LICENSE file).
+context:
+  version: 2026.11.27
+  # The number as published is the CI workflow run's (`--build-number`,
+  # .github/workflows/publish-stack.yml); this is the fallback for a local build.
+  build: 1
+
+package:
+  name: benchmark-dolfinx
+  version: ${{ version }}
+
+source:
+  git: https://github.com/ukri-bench/benchmark-dolfinx.git
+  rev: 2d7038c1f9a65173c2e663940e2930eab6e83853
+
+build:
+  number: ${{ build }}
+  # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
+  script:
+    # The project puts its own -O3 -ffast-math before the flags given here, so
+    # conda-forge's -O2 in CFLAGS would come after its -O3 and win: -O3 again,
+    # last. -march=native: the processor of the building machine (../README.md,
+    # "Compiler flags"). The C flags matter as much as the C++ ones: the
+    # operator's kernels are C that FFCx writes during the build.
+    # DOLFINx itself is conda-forge's build, for any processor of the platform.
+    # _LIBCPP_DISABLE_AVAILABILITY: the program formats numbers with
+    # std::format, which Apple's headers mark as missing before macOS 13.3,
+    # and the workspace builds for 11.0. The libc++ that runs is conda-forge's,
+    # not the system's, and has it (conda-forge's knowledge base, "Newer C++
+    # features with old SDK").
+    # CMAKE_INSTALL_BINDIR: the project installs to it without setting it.
+    # HDF5_NO_FIND_PACKAGE_CONFIG_FILE, HDF5_ROOT: conda-forge's HDF5 1.14 has
+    # no CMake package file, so CMake's FindHDF5 would take one from the system
+    # if it has one (Arch Linux: /usr/lib/cmake/hdf5, a serial HDF5, which
+    # DOLFINx refuses). Without the package file it asks $PREFIX/bin/h5pcc.
+    # -fclang-abi-compat=17 on Linux: conda-forge's Basix and DOLFINx are built
+    # with GCC there, which leaves a template parameter's concept out of the
+    # symbol's name; clang from 18 on writes it in, and the link then finds
+    # none of Basix's constrained templates (`basix::create_tp_element`).
+    - if [[ "${target_platform}" == linux-* ]]; then export CXXFLAGS="${CXXFLAGS} -fclang-abi-compat=17"; fi
+    - >-
+      cmake -S src -B build -G Ninja
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_C_FLAGS="${CFLAGS} -O3 -march=native"
+      -DCMAKE_CXX_FLAGS="${CXXFLAGS} -D_LIBCPP_DISABLE_AVAILABILITY -O3 -march=native"
+      -DCMAKE_PREFIX_PATH=$PREFIX
+      -DCMAKE_INSTALL_PREFIX=$PREFIX
+      -DCMAKE_INSTALL_BINDIR=bin
+      -DHDF5_NO_FIND_PACKAGE_CONFIG_FILE=ON
+      -DHDF5_ROOT=$PREFIX
+      -DMPI_C_COMPILER=$PREFIX/bin/mpicc
+      -DMPI_CXX_COMPILER=$PREFIX/bin/mpicxx
+    - cmake --build build -j${CPU_COUNT}
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    # The glibc floor (the workspace's build variants, ../pixi.toml).
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+    # The build runs `ffcx` on the two forms; its generated code must be for
+    # the DOLFINx it is compiled against, so the same release.
+    - fenics-ffcx 0.11.*
+  host:
+    - mpich 5.0.*
+    - fenics-libdolfinx 0.11.*
+    - fenics-libbasix 0.11.*
+    - libboost-devel
+  run:
+    - fenics-libdolfinx 0.11.*
+
+tests:
+  - package_contents:
+      bin:
+        - bench_dolfinx
+
+about:
+  homepage: https://github.com/ukri-bench/benchmark-dolfinx
+  license: MIT
+  license_file: LICENSE
+  summary: Matrix-free Laplace benchmark on DOLFINx (hexahedra, sum factorisation, CG)

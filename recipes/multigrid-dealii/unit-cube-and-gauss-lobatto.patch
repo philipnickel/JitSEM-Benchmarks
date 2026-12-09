@@ -1,0 +1,125 @@
+The two programs (matvec_dg, solver_dg) time the interior penalty Laplace
+operator on a sheared box that is halved a direction at a time, and the solver
+runs the basis on Gauss nodes only. The comparison they are built for here
+(cases/benchmarks/ceed-bakeoff, "DG-BP3") states the unit cube in n x n x n equal
+cubes and the basis on Gauss-Lobatto nodes. So, in both programs:
+
+- the second argument is the number of cells per direction, n, and the mesh is
+  the unit cube in n^3 equal cubes, not sheared (the factors of two of n by
+  global refinement, the rest in the coarse mesh). A negative argument still
+  runs a series: n = 1 to 40.
+
+and in solver_dg:
+
+- the basis on Gauss-Lobatto nodes (type 1, "DGQ_GL") is run as well as the
+  one on Gauss nodes; the call was commented out.
+
+What the programs print has the same lines as before. Against
+github.com/kronbichler/multigrid at 2ba8dd28f446927469852847e1e52b530984fceb;
+not sent upstream (it changes what the programs measure).
+
+--- a/matvec_dg/program.cc
++++ b/matvec_dg/program.cc
+@@ -52,30 +52,15 @@
+ 
+   parallel::distributed::Triangulation<dim> triangulation(MPI_COMM_WORLD);
+ 
+-  Point<dim> left;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    left[d] = -1. + 0.05 * (d + 1);
+-  Point<dim> right;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    right[d] = 0.95 - 0.06 * d;
+-  std::vector<unsigned int> refinements(dim, 1);
+-  for (unsigned int c = 0; c < n_cell_steps % dim; ++c)
+-    refinements[c] = 2;
+-  GridGenerator::subdivided_hyper_rectangle(triangulation, refinements, left, right);
+-
+-  // deform grid into an affine shape
+-  Tensor<2, dim> trafo;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    trafo[d][d] = 1.;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    for (unsigned int e = 0; e < dim; ++e)
+-      trafo[d][e] += 0.12 * (d + 1) * (e + 1);
+-  for (unsigned int i = 0; i < triangulation.get_vertices().size(); ++i)
+-    const_cast<Point<dim> &>(triangulation.get_vertices()[i]) =
+-      Point<dim>(trafo * triangulation.get_vertices()[i]);
++  // The unit cube in n_cell_steps^3 equal cubes, not sheared: the factors of
++  // two of that number by global refinement, the rest in the coarse mesh.
++  AssertThrow(n_cell_steps > 0, ExcMessage("The number of cells per direction must be positive"));
++  unsigned int n_coarse = n_cell_steps, n_refinements = 0;
++  for (; n_coarse % 2 == 0; n_coarse /= 2)
++    ++n_refinements;
++  GridGenerator::subdivided_hyper_cube(triangulation, n_coarse, 0., 1.);
++  triangulation.refine_global(n_refinements);
+ 
+-  triangulation.refine_global(n_cell_steps / dim);
+-
+   DoFHandler<dim> dof_handler(triangulation);
+   dof_handler.distribute_dofs(*fe);
+   if (type == 0)
+@@ -220,7 +205,8 @@
+   else
+     for (unsigned int cycle = 0; cycle < (n_cell_steps < 0 ? 40 : 1); ++cycle)
+       {
+-        const unsigned int my_cycle = n_cell_steps >= 0 ? n_cell_steps : cycle;
++        // cells per direction: the one given, or 1 to 40 in turn
++        const unsigned int my_cycle = n_cell_steps >= 0 ? n_cell_steps : cycle + 1;
+         execute_test<dim, degree, 0>(my_cycle, n_tests);
+         execute_test<dim, degree, 1>(my_cycle, n_tests);
+         execute_test<dim, degree, 2>(my_cycle, n_tests);
+--- a/solver_dg/program.cc
++++ b/solver_dg/program.cc
+@@ -88,30 +88,15 @@
+ 
+   parallel::distributed::Triangulation<dim> triangulation(MPI_COMM_WORLD);
+ 
+-  Point<dim> left;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    left[d] = -1. + 0.05 * (d + 1);
+-  Point<dim> right;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    right[d] = 0.95 - 0.06 * d;
+-  std::vector<unsigned int> refinements(dim, 1);
+-  for (unsigned int c = 0; c < n_cell_steps % dim; ++c)
+-    refinements[c] = 2;
+-  GridGenerator::subdivided_hyper_rectangle(triangulation, refinements, left, right);
+-
+-  // deform grid into an affine shape
+-  Tensor<2, dim> trafo;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    trafo[d][d] = 1.;
+-  for (unsigned int d = 0; d < dim; ++d)
+-    for (unsigned int e = 0; e < dim; ++e)
+-      trafo[d][e] += 0.12 * (d + 1) * (e + 1);
+-  for (unsigned int i = 0; i < triangulation.get_vertices().size(); ++i)
+-    const_cast<Point<dim> &>(triangulation.get_vertices()[i]) =
+-      Point<dim>(trafo * triangulation.get_vertices()[i]);
++  // The unit cube in n_cell_steps^3 equal cubes, not sheared: the factors of
++  // two of that number by global refinement, the rest in the coarse mesh.
++  AssertThrow(n_cell_steps > 0, ExcMessage("The number of cells per direction must be positive"));
++  unsigned int n_coarse = n_cell_steps, n_refinements = 0;
++  for (; n_coarse % 2 == 0; n_coarse /= 2)
++    ++n_refinements;
++  GridGenerator::subdivided_hyper_cube(triangulation, n_coarse, 0., 1.);
++  triangulation.refine_global(n_refinements);
+ 
+-  triangulation.refine_global(n_cell_steps / dim);
+-
+   DoFHandler<dim> dof_handler(triangulation);
+   dof_handler.distribute_dofs(*fe);
+   if (type == 0)
+@@ -276,9 +261,10 @@
+   else
+     for (unsigned int cycle = 0; cycle < (n_cell_steps < 0 ? 40 : 1); ++cycle)
+       {
+-        const unsigned int my_cycle = n_cell_steps >= 0 ? n_cell_steps : cycle;
++        // cells per direction: the one given, or 1 to 40 in turn
++        const unsigned int my_cycle = n_cell_steps >= 0 ? n_cell_steps : cycle + 1;
+         // execute_test<dim, degree, 0>(my_cycle, n_tests);
+-        // execute_test<dim, degree, 1>(my_cycle, n_tests);
++        execute_test<dim, degree, 1>(my_cycle, n_tests);
+         execute_test<dim, degree, 2>(my_cycle, n_tests);
+       }
+ }

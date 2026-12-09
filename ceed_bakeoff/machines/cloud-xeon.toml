@@ -1,0 +1,9 @@
+# One machine the bake-off is measured on (see m3pro.toml for what is here).
+# A shared cloud container, not a machine of ours: repetitions of one case differ by up
+# to 25 %, so its rows show that every code runs every problem on 4 processes and roughly
+# where each stands, and are not numbers to compare codes by.
+description = "Cloud container, 4 cores of an Intel Xeon (Sapphire Rapids, 2.1 GHz, AVX-512), 15 GB, Linux"
+# MPI processes of a run: the four cores, one process on each.
+processes = 4
+# What starts a program on those processes; {processes} is filled in.
+launch = ["mpiexec", "-n", "{processes}"]

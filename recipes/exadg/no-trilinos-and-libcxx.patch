@@ -1,0 +1,55 @@
+diff --git a/include/exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.cpp b/include/exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.cpp
+index f5850dfd..8208c4c2 100644
+--- a/include/exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.cpp
++++ b/include/exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.cpp
+@@ -249,7 +249,7 @@ GeneralizedNewtonianModel<dim, Number>::generalized_carreau_yasuda_model(
+   scalar &       viscosity_factor,
+   scalar const & shear_rate) const
+ {
+-  viscosity_factor = pow(data.kappa + pow(shear_rate * data.lambda, static_cast<Number>(data.a)),
++  viscosity_factor = std::pow(data.kappa + std::pow(shear_rate * data.lambda, static_cast<Number>(data.a)),
+                          static_cast<Number>((data.n - 1.0) / data.a));
+ }
+ 
+diff --git a/include/exadg/operators/operator_base.cpp b/include/exadg/operators/operator_base.cpp
+index b50945de..e8ec3e4d 100644
+--- a/include/exadg/operators/operator_base.cpp
++++ b/include/exadg/operators/operator_base.cpp
+@@ -1987,12 +1987,9 @@ OperatorBase<dim, Number, n_components>::compute_factorized_additive_schwarz_mat
+ #elif defined(DEAL_II_WITH_PETSC)
+   internal_compute_factorized_additive_schwarz_matrices<dealii::PETScWrappers::MPI::SparseMatrix>();
+ #else
+-  AssertThrow(
+-    n_mpi_processes == 1,
+-    dealii::ExcMessage(
+-      "If you want to use this function in parallel you have to compile deal.II with either "
+-      "Trilinos or Petsc support for distributed sparse matrices."));
+-  internal_compute_factorized_additive_schwarz_matrices<dealii::SparseMatrix>();
++  AssertThrow(false,
++              dealii::ExcMessage("Additive Schwarz matrices need a deal.II built with Trilinos or "
++                                 "PETSc for its sparse matrices."));
+ #endif
+ }
+ 
+diff --git a/include/exadg/structure/material/library/incompressible_neo_hookean.cpp b/include/exadg/structure/material/library/incompressible_neo_hookean.cpp
+index 0b3fa939..4fb5dd8a 100644
+--- a/include/exadg/structure/material/library/incompressible_neo_hookean.cpp
++++ b/include/exadg/structure/material/library/incompressible_neo_hookean.cpp
+@@ -108,7 +108,7 @@ IncompressibleNeoHookean<dim, Number>::second_piola_kirchhoff_stress(
+   symmetric_tensor S = (data.bulk_modulus * 0.5 * (J * J - 1.0)) * C_inv;
+ 
+   // S_iso, isochoric term.
+-  S += (shear_modulus_stored * pow(J, static_cast<Number>(-2.0 * one_third))) *
++  S += (shear_modulus_stored * std::pow(J, static_cast<Number>(-2.0 * one_third))) *
+        add_identity<dim, Number>((-one_third * trace_C) * C_inv);
+ 
+   return S;
+@@ -145,7 +145,7 @@ IncompressibleNeoHookean<dim, Number>::second_piola_kirchhoff_stress_displacemen
+ 
+   // S_iso, isochoric term.
+   Dd_S +=
+-    shear_modulus_stored * one_third * pow(J, static_cast<Number>(-2.0 * one_third)) *
++    shear_modulus_stored * one_third * std::pow(J, static_cast<Number>(-2.0 * one_third)) *
+     ((2.0 * one_over_J_times_Dd_J) * subtract_identity<dim, Number>((one_third * I_1) * C_inv) -
+      Dd_I_1 * C_inv - I_1 * Dd_C_inv);
+ 

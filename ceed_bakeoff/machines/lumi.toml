@@ -1,0 +1,8 @@
+# One machine the bake-off is measured on (see m3pro.toml for what is here).
+# NOT YET RUN: written 2026-12-05 without access to LUMI (cases/benchmarks/lumi/README.md says
+# what is missing; profiles/lumi/config.yaml is its Snakemake profile, a stub too).
+description = "LUMI-C, HPE Cray EX: nodes of 2 AMD EPYC 7763 (Zen 3, 128 cores, AVX2), 256 GB, Slingshot-11"
+# MPI processes of a run unless `--processes` says: one full node, a process on each core.
+processes = 128
+# Inside a Slurm allocation (cases/benchmarks/lumi/*.sbatch): srun starts the processes, bound to cores.
+launch = ["srun", "--ntasks={processes}", "--cpu-bind=cores", "--hint=nomultithread"]

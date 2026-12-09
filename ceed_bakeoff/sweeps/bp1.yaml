@@ -1,0 +1,18 @@
+# A study: the cases the Snakefile runs and draws, every size at every degree
+# with every code. Its name is the folder of its results,
+# results/<machine>/<study>/. This one is the template for the others: BP1
+# (the mass operator) on continuous functions.
+study: bp1
+problem: 1
+# true: the problem of that number on discontinuous functions (1 or 3).
+dg: false
+# Kept to a few minutes on a laptop (30 cases, 2026-12-05): two degrees, three
+# sizes, and without fenicsx, whose cases take the longest.
+degrees: [2, 4]
+# About this many mesh nodes, as run.py's --nodes takes them. Written as text:
+# a size is part of a row's file name.
+nodes: ["3e4", "3e5", "3e6"]
+# Names of harness.CODES. A code that does not have the problem is left out.
+codes: [jitsem, mfem, mfem-ceed, dealii]
+# Runs per case; the fastest counts.
+repeats: 2

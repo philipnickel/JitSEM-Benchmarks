@@ -1,0 +1,27 @@
+# ExaDG (github.com/exadg/exadg): the discontinuous Galerkin solvers of Fehn,
+# Kronbichler, Wall and others on deal.II. Of it, four programs: the
+# three-dimensional Taylor-Green vortex with the dual splitting scheme, which
+# dgns is compared with, the Poisson solver of its "sine" problem (which
+# poisson-dg.patch lets solve M. Kronbichler's poisson_dg problem), and the two
+# throughput programs (the Poisson operator and solve, and the Navier-Stokes
+# operators). Its CMake project
+# installs nothing, so it is built from recipe.yaml, which copies the
+# programs. The Taylor-Green program is built after
+# steps-and-equal-order.patch: two more entries in its input file, with
+# upstream's behaviour as their defaults.
+[package]
+name = "exadg"
+version = "2026.11.12"
+
+[package.build]
+backend = { name = "pixi-build-rattler-build", version = "*" }
+# conda-forge's MPI variant convention: <prefix>_h<hash>_<build number>.
+build-string-prefix = "mpi_mpich"
+
+# The recipe names deal.II by version; this says where its source is, so the
+# comparison workspace builds it first (../pixi.toml).
+[package.host-dependencies]
+dealii = { workspace = true }
+
+[package.run-dependencies]
+dealii = { workspace = true }
