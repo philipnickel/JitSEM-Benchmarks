@@ -19,11 +19,12 @@ The size is his: ``level`` cells per direction of the unit cube (his program as 
 ``recipes/multigrid-dealii``). What is measured is the operator alone: unknowns per
 second of one application, the exchange between processes included, the fastest of several.
 
-Run it with ``mpiexec -n 4 python main.py``. Any setting changes from the command line:
-``mpiexec -n 4 python main.py degree=6 level=16``. MFEM and deal.II run as programs of their
-own, which this script starts on ``ranks`` processes: ``python main.py code=mfem device=cpu
-ranks=4``, ``python main.py code=dealii device=cpu ranks=4``. The row goes into the run's folder,
-``outputs/<date>/<time>/row.json``, beside its settings (``.hydra/``) and its log.
+Run it with ``python main.py``. Any setting changes from the command line: ``python main.py
+degree=6 level=16 ranks=4``. Every framework runs as a program of its own, which this script
+starts on ``ranks`` processes (jitsem's is JitSEM's own, ``drivers/jitsem.py``): ``python
+main.py code=mfem device=cpu ranks=4``, ``python main.py code=dealii device=cpu ranks=4``. The
+row goes into the run's folder, ``outputs/<date>/<time>/row.json``, beside its settings
+(``.hydra/``) and its log.
 """
 
 import sys
@@ -40,9 +41,8 @@ from common import Spec, measure, record, reference
 # --------
 # The framework (``code``) and what it runs on (``device``, ``precision``), the degree, the
 # size (Kronbichler's ``level``, or without one about ``nodes`` mesh nodes), and how often the
-# operator is timed. ``ranks`` is read only by a framework run as a
-# program of its own (``mfem``, ``dealii``), which starts it on that many processes; the others
-# run on the processes ``mpiexec`` started this script on.
+# operator is timed. Every framework runs as a program of its own, which
+# this script starts on ``ranks`` processes.
 
 settings = jm.Settings(
     code="jitsem",

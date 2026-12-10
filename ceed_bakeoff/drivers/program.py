@@ -14,9 +14,9 @@ import sys
 from pathlib import Path
 
 
-def start(ranks: int, program: list[str]) -> str:
-    """Run ``program`` on ``ranks`` processes: what it printed."""
-    command = ["mpiexec", "-n", str(ranks), *program]
+def start(ranks: int, program: list[str], launcher: list[str] | None = None) -> str:
+    """Run ``program`` on ``ranks`` processes, inside ``launcher`` if given: what it printed."""
+    command = [*(launcher or []), "mpiexec", "-n", str(ranks), *program]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError(
