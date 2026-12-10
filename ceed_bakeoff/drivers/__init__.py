@@ -1,12 +1,10 @@
-"""A driver per framework: each builds a bake-off problem (``common.Spec``) its own way and then
-solves it (``solve(iterations)``, the steps taken) and applies its operator once (``apply()``).
+"""A driver per framework: each starts a program of its own that builds a bake-off problem
+(``common.Spec``) its own way and times its conjugate gradients, on ``ranks`` processes. Its
+``measure(steps, repeats)`` is the seconds of one step, the fastest.
 
-A driver that starts a compiled program of its own (``drivers/program.py``) times in that
-program instead: it has ``measure(iterations, repeats, applications)`` and no ``solve`` or
-``apply``, and it is given the ``ranks`` the program runs on.
-
-Each also says what it is: ``unknowns`` (all of them, the boundary's counted), ``version`` and
-``differs``, what it does differently from the problem as stated (empty if nothing).
+Each also says what it is: ``unknowns`` (all of them, the boundary's counted), ``iterations``
+(the steps the timed solve took), ``version`` and ``differs``, what it does differently from the
+problem as stated (empty if nothing).
 """
 
 import importlib
@@ -28,15 +26,12 @@ def get(code: str):
 
 
 def make(code: str, spec, device: str, precision: str, ranks: int):
-    """The driver of ``code`` for ``spec``; ``ranks`` goes to those that start a program."""
-    driver = get(code)
-    if hasattr(driver, "measure"):
-        from mpi4py import MPI
+    """The driver of ``code`` for ``spec``, whose program runs on ``ranks`` processes."""
+    from mpi4py import MPI
 
-        if MPI.COMM_WORLD.size > 1:
-            raise SystemExit(
-                f"{code} starts its own program on ranks={ranks} processes: run this script on "
-                "one process, without mpiexec"
-            )
-        return driver(spec, device=device, precision=precision, ranks=ranks)
-    return driver(spec, device=device, precision=precision)
+    if MPI.COMM_WORLD.size > 1:
+        raise SystemExit(
+            f"{code} starts its own program on ranks={ranks} processes: run this script on "
+            "one process, without mpiexec"
+        )
+    return get(code)(spec, device=device, precision=precision, ranks=ranks)

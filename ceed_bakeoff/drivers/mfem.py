@@ -3,8 +3,8 @@
 ``device=cpu`` is MFEM's own partial assembly kernels, ``device=ceed-cpu`` libCEED's operators
 inside MFEM (MFEM's ``ceed-cpu`` device); mesh, space, load and conjugate gradients are MFEM's
 either way. jitsem's MFEM bindings have no devices, so this is the program and not MFEM in this
-process. It builds the problem as stated and times the operator as ``main.py`` does: one application
-untimed, then the fastest of ``repeats`` times ``applications``.
+process. It builds the problem as stated and times conjugate gradients as ``main.py`` does: one
+step untimed, then the fastest of ``repeats`` solves of exactly ``steps`` steps.
 """
 
 import json
@@ -37,12 +37,13 @@ class Mfem:
             else ""
         )
         self.unknowns = None
+        self.iterations = 0
         self.cells = spec.cells
 
-    def measure(self, repeats: int, applications: int) -> float:
-        """Run the program once: the seconds of one application of the operator, the fastest.
+    def measure(self, steps: int, repeats: int) -> float:
+        """Run the program once: the seconds of one step of conjugate gradients, the fastest.
 
-        The program also times a solve, which is not read: it is given one step.
+        The program also times the operator alone, which is not read: it is given one application.
         """
         a, b, c = self.spec.shape
         out = start(
@@ -54,9 +55,9 @@ class Mfem:
                 *("--degree", str(self.spec.degree)),
                 *("--cells", f"{a} {b} {c}"),
                 *("--device", self.device),
-                *("--iterations", "1"),
+                *("--iterations", str(steps)),
                 *("--repeats", str(repeats)),
-                *("--applications", str(applications)),
+                *("--applications", "1"),
             ],
         )
         lines = [line for line in out.splitlines() if line.startswith("ROW ")]
@@ -64,4 +65,5 @@ class Mfem:
             raise RuntimeError(f"mfem-bps printed {len(lines)} ROW lines:\n{out[-2000:]}")
         row = json.loads(lines[0][4:])
         self.unknowns, self.cells = row["unknowns"], row["cells"]
-        return row["apply_seconds"]
+        self.iterations = row["iterations"]
+        return row["solve_seconds"] / row["iterations"]

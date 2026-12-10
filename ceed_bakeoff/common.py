@@ -198,9 +198,8 @@ REFERENCE_COLUMNS = [
     "unknowns",
     "ranks",
     "threads",
-    "apply_seconds",
-    "apply_rate",
-    "apply_variant",
+    "step_seconds",
+    "rate_per_core",
     "tolerance",
     "iterations",
     "distance",
@@ -219,7 +218,7 @@ def rows(folder: Path) -> pd.DataFrame:
     """The rows (``row.json``) under ``folder``, their nested columns left out."""
     found = [json.loads(path.read_text()) for path in sorted(Path(folder).rglob("row.json"))]
     table = pd.DataFrame(found)
-    return table.drop(columns=[c for c in ("spec", "apply_variants") if c in table])
+    return table.drop(columns=[c for c in ("spec",) if c in table])
 
 
 def reference(problem: str, folder: Path = REFERENCE) -> pd.DataFrame:
@@ -258,24 +257,14 @@ def fastest(repeats: int, action, comm=MPI.COMM_WORLD) -> float:
 
 
 def measure(driver, run) -> float:
-    """The fastest time of one application of ``driver``'s operator, as ``run`` says: one
-    application untimed, where kernels are compiled and memory is first touched, then the
-    fastest of ``repeats`` times ``applications`` applications, divided by ``applications``.
-    A driver that starts a program (``measure``) has it do the same.
+    """The fastest time of one step of conjugate gradients by ``driver``, as ``run`` says: the
+    program the driver starts solves ``steps`` steps (or to its own tolerance) ``repeats``
+    times, after one untimed step where kernels are compiled and memory is first touched.
 
-    The operator alone is what is measured, the exchange between processes included: the
-    vector operations of a solver are the same in every framework (Kronbichler's README,
-    BP3), so they say nothing of it.
+    A whole step is what is measured, the operator, the exchange between processes and the
+    vector work of conjugate gradients: what a user of the framework waits for.
     """
-    if hasattr(driver, "measure"):
-        return driver.measure(run.repeats, run.applications)
-
-    def many():
-        for _ in range(run.applications):
-            driver.apply()
-
-    driver.apply()
-    return fastest(run.repeats, many) / run.applications
+    return driver.measure(run.steps, run.repeats)
 
 
 def processor() -> str:
@@ -303,11 +292,12 @@ def commit() -> str:
     return found[1] if found else ""
 
 
-def record(spec: Spec, driver, run, *, apply: float | None = None, solve: float | None = None):
+def record(spec: Spec, driver, run, *, step: float | None = None, solve: float | None = None):
     """The row of one measurement, written as ``row.json`` into the run's folder.
 
-    ``apply`` is the fastest time of one application of the operator; ``solve`` (instead) that
-    of one solve, whose steps (``iterations``) and ``distance`` the driver has.
+    ``step`` is the fastest time of one step of conjugate gradients, of the ``iterations`` the
+    driver took; ``solve`` (instead) that of one solve, whose steps (``iterations``) and
+    ``distance`` the driver has.
     """
     comm = MPI.COMM_WORLD
     unknowns = driver.unknowns
@@ -326,8 +316,15 @@ def record(spec: Spec, driver, run, *, apply: float | None = None, solve: float 
         "ranks": getattr(driver, "ranks", comm.size),
         "threads": int(os.environ.get("OMP_NUM_THREADS", "1")),
         "repeats": run.repeats,
-        "applications": getattr(run, "applications", None),
-        **({"apply_seconds": apply, "apply_rate": unknowns / apply} if apply else {}),
+        **(
+            {
+                "iterations": driver.iterations,
+                "step_seconds": step,
+                "rate_per_core": unknowns / step / getattr(driver, "ranks", comm.size),
+            }
+            if step
+            else {}
+        ),
         **(
             {
                 "tolerance": run.tolerance,
@@ -340,8 +337,6 @@ def record(spec: Spec, driver, run, *, apply: float | None = None, solve: float 
             else {}
         ),
         "differs": driver.differs,
-        **({"apply_variant": driver.variant} if getattr(driver, "variant", None) else {}),
-        **({"apply_variants": driver.variants} if getattr(driver, "variants", None) else {}),
         "host": platform.node(),
         "processor": processor(),
         "measured": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),

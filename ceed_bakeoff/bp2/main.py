@@ -11,10 +11,10 @@ them together reads it once for three. The operator is that of
     \mathbf{u} = (1, 1, 1) / \sqrt{3} \text{ on the unit cube}, \qquad \mathbf{u} = 0
     \text{ on its boundary},
 
-as MFEM's ``tests/benchmarks/bench_ceed.cpp`` states it. What is measured is the operator alone,
-as M. Kronbichler's deal.II programs plot it: unknowns (the boundary's counted) per second of
-one application, the exchange between processes included, the fastest of several. The size is
-his: ``level`` gives the box his program makes at that level (``common.ladder``).
+as MFEM's ``tests/benchmarks/bench_ceed.cpp`` states it. What is measured is a step of conjugate
+gradients: unknowns (the boundary's counted) times steps per second and per core, the operator, the
+exchange between processes and the solver's vector work included, the fastest of several. The size
+is his: ``level`` gives the box his program makes at that level (``common.ladder``).
 
 Run it with ``python main.py``. Any setting changes from the command line: ``python main.py
 degree=6 level=44 ranks=4``. Every framework runs as a program of its own, which this script
@@ -37,8 +37,8 @@ from common import Spec, measure, record, reference
 # Settings
 # --------
 # The framework (``code``) and what it runs on (``device``, ``precision``), the degree, the
-# size (Kronbichler's ``level``, or without one about ``nodes`` mesh nodes), and how often the
-# operator is timed. Every framework runs as a program of its own, which
+# size (Kronbichler's ``level``, or without one about ``nodes`` mesh nodes), and how many
+# steps of conjugate gradients are timed. Every framework runs as a program of its own, which
 # this script starts on ``ranks`` processes.
 
 settings = jm.Settings(
@@ -49,7 +49,7 @@ settings = jm.Settings(
     nodes=3e5,
     level=40,
     repeats=3,
-    applications=10,
+    steps=50,
     ranks=4,
 )
 run = jm.start(settings)
@@ -82,21 +82,21 @@ jm.print(f"{run.code} on {run.device}: {'x'.join(map(str, spec.shape))} cells")
 # %%
 # Time it
 # -------
-# The operator alone, the exchange between processes included: one application untimed, where
-# kernels are compiled and memory is first touched, then the fastest of ``repeats`` runs of
-# ``applications`` applications. A framework run as a program of its own times itself.
+# A step of conjugate gradients without a preconditioner: the framework's program solves
+# ``steps`` steps (or to its own tolerance) ``repeats`` times after one untimed step, where
+# kernels are compiled and memory is first touched, and the fastest counts.
 
-apply = measure(driver, run)
+step = measure(driver, run)
 
 # %%
 # The row
 # -------
-# Unknowns per second, written with what it was measured on into ``row.json``; beside it, the
-# reference rows of the other frameworks on this machine at the same degree, cells and ranks
-# (``common.reference``, kept by ``sweep.py reference=true``).
+# Unknowns times steps per second and per core, written with what it was measured on into
+# ``row.json``; beside it, the reference rows of the other frameworks on this machine at the
+# same degree, cells and ranks (``common.reference``, kept by ``sweep.py reference=true``).
 
-row = record(spec, driver, run, apply=apply)
-jm.print(f"{run.code} on {run.device}: {row['apply_rate'] / 1e6:.1f} million unknowns per second")
+row = record(spec, driver, run, step=step)
+jm.print(f"{run.code} on {run.device}: {row['rate_per_core'] / 1e6:.1f} MDoF/s per core")
 others = reference(spec.name)
 others = others[
     (others["degree"] == spec.degree)
@@ -105,4 +105,4 @@ others = others[
     & ((others["code"] != run.code) | (others["device"] != run.device))
 ]
 for other in others.itertuples():
-    jm.print(f"{other.code} on {other.device}: {other.apply_rate / 1e6:.1f} (reference)")
+    jm.print(f"{other.code} on {other.device}: {other.rate_per_core / 1e6:.1f} (reference)")
