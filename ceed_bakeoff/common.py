@@ -317,7 +317,7 @@ def record(spec: Spec, driver, run, *, apply: float | None = None, solve: float 
         "device": run.device,
         "precision": run.precision,
         "version": driver.version,
-        "jitsem_commit": commit(),
+        "jitsem_commit": getattr(driver, "commit", None) or commit(),
         "degree": spec.degree,
         "points": spec.points,
         "level": spec.level,

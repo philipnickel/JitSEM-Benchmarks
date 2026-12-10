@@ -1,116 +1,71 @@
-"""The bake-off on jitsem: the form's kernels on the continuous space (or the discontinuous one of
-the DG problems), and conjugate gradients as a PETSc KSP made once (``jitsem.linalg.petsc.ksp``,
-of type ``jitsem_cg``: the vector work of a step in the operator's pass where it can be).
+"""The bake-off on jitsem: JitSEM's own program, ``applications/benchmarks/ceed_bakeoff/main.py``.
 
-On a continuous space the KSP is on the space's DM: its vectors hold each unknown once and leave
-out the boundary unknowns. PETSc's options under ``bp_`` act on it (``-bp_ksp_type cg`` for
-PETSc's own KSPCG, ``-bp_ksp_view``).
+jitsem keeps its side of the bake-off beside its code, as libCEED keeps ``examples/petsc/bps.c``
+and MFEM ``tests/benchmarks/bench_ceed.cpp``: a change to jitsem that breaks it fails there. This
+starts that program from a JitSEM checkout (``$JITSEM_SOURCE``, else ``../JitSEM`` beside this
+repository) in that checkout's own environment (``pixi run``), so the row is of jitsem as that
+checkout builds it, and reads the ``result.json`` it writes.
 """
 
-from importlib import metadata
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
 
-import numpy as np
-import ufl
-from jitsem.forms import kernels
-from jitsem.linalg import petsc
+from drivers.program import start
 
-import jitsem as jm
-from jitsem import fem
-
-#: The ``device`` setting: the kernel backend of that name (jitsem.forms.kernels), until jitsem
-#: has devices of its own: each one named, none chosen for you. ``occa``: the compiled kernels
-#: alone (a form they cannot do is refused); ``ffcx``: FFCx's kernels on MFEM's spaces;
-#: ``numpy``: the plain NumPy backend, one process only.
+#: The ``device`` setting: jitsem's kernel backend of that name (jitsem.forms.kernels).
 DEVICES = ("occa", "ffcx", "numpy")
 PRECISIONS = ("f64",)
+#: The JitSEM checkout whose program runs.
+SOURCE = Path(os.environ.get("JITSEM_SOURCE", Path(__file__).parents[3] / "JitSEM"))
+PROGRAM = "applications/benchmarks/ceed_bakeoff/main.py"
 
 
 class Jitsem:
-    """The problem ``spec`` on jitsem's ``device`` in ``precision``."""
+    """The problem ``spec`` run by JitSEM's program on ``ranks`` processes on ``device``."""
 
     differs = "conjugate gradients as a PETSc KSP of type jitsem_cg, made once"
 
-    def __init__(self, spec, device: str, precision: str) -> None:
+    def __init__(self, spec, device: str, precision: str, ranks: int) -> None:
         if device not in DEVICES:
             raise SystemExit(f"jitsem has no device {device!r}: there are {', '.join(DEVICES)}")
         if precision not in PRECISIONS:
             raise SystemExit(f"jitsem's bake-off runs in {', '.join(PRECISIONS)}, not {precision}")
-        kernels.use(device)
-        self.version = metadata.version("jitsem")
+        if not (SOURCE / PROGRAM).exists():
+            raise SystemExit(f"no {PROGRAM} in {SOURCE}: set JITSEM_SOURCE to a JitSEM checkout")
+        self.spec, self.device, self.precision, self.ranks = spec, device, precision, ranks
+        self.cells = spec.cells
+        self.unknowns = spec.cells  # until the program has said
+        self.version = ""
+        self.commit = subprocess.run(
+            ["git", "-C", str(SOURCE), "rev-parse", "--short=9", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
 
-        mesh = jm.Mesh.box(spec.shape)
-        self.comm = mesh.GetComm()
-        if spec.functions == "dg":
-            self._discontinuous(spec, mesh)
-            return
-        shape = (spec.components,)
-        space = jm.FunctionSpace(mesh, "CG", spec.degree, shape=shape)
-        u, v = jm.TrialFunction(space), jm.TestFunction(space)
-        if spec.quadrature == "lobatto":
-            dx = fem.dx(mesh, quadrature="lumped")
-        else:
-            dx = fem.dx(mesh, degree=2 * spec.degree + 3)
-        if spec.operator == "mass":
-            a = ufl.inner(u, v) * dx
-        else:
-            a = ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
-        if spec.components == 1:
-            f, zero = 1.0, 0.0
-        else:
-            f = ufl.as_vector([1.0 / np.sqrt(3.0)] * 3)
-            zero = ufl.as_vector([0.0] * 3)
-        load = fem.linearForm(ufl.inner(f, v) * fem.dx(mesh, degree=2 * spec.degree)).assemble()
-        bc = fem.DirichletBC(space, zero)
-
-        self.space = space
-        self.unknowns = space.numDofs
-        self._made(fem.operator(a, bcs=[bc]), load)
-
-    def _discontinuous(self, spec, mesh) -> None:
-        """The DG problem: degree p on each cell on Gauss-Lobatto nodes, p + 1 Gauss points on
-        cells and faces; for Laplace the symmetric interior penalty method, the penalty of a
-        face between cells (p + 1)^2 / h and of a boundary face twice that, which imposes zero
-        there (``fem.face_penalty``, ``fem.boundary_penalty``)."""
-        space = jm.FunctionSpace(mesh, "DG", spec.degree)
-        u, v = jm.TrialFunction(space), jm.TestFunction(space)
-        rule = {"degree": 2 * spec.degree + 1}
-        dx, dS, ds = fem.dx(mesh, **rule), fem.dS(mesh, **rule), fem.ds(mesh, **rule)  # noqa: N806
-        if spec.operator == "mass":
-            a = ufl.inner(u, v) * dx
-        else:
-            n = jm.FacetNormal(mesh)
-            jump, avg, grad, inner = ufl.jump, ufl.avg, ufl.grad, ufl.inner
-            a = (
-                inner(grad(u), grad(v)) * dx
-                - inner(avg(grad(u)), jump(v, n)) * dS
-                - inner(jump(u, n), avg(grad(v))) * dS
-                + fem.face_penalty(space) * inner(jump(u, n), jump(v, n)) * dS
-                - inner(grad(u), n) * v * ds
-                - u * inner(grad(v), n) * ds
-                + fem.boundary_penalty(space) * u * v * ds
-            )
-        load = fem.linearForm(v * fem.dx(mesh, degree=2 * spec.degree)).assemble()
-
-        self.space = space
-        self.unknowns = space.numDofs
-        self._made(fem.operator(a), load)
-
-    def _made(self, operator, load) -> None:
-        """The KSP of ``operator``, made once, and the vectors a timed application works on."""
-        self.operator, self.load = operator, load
-        self.solution = jm.Function(self.space)
-        self.ksp = petsc.ksp(operator, prefix="bp_", options={"ksp_type": "jitsem_cg"})
-        self.matrix = self.ksp.getOperators()[0]
-        self.x, self.y = self.matrix.createVecs()
-        # What apply() applies the operator to: not a constant, which Laplace sends to zero.
-        self.x.array[:] = np.cos(np.arange(self.x.getLocalSize()))
-
-    def solve(self, iterations: int) -> int:
-        """Conjugate gradients from zero, exactly ``iterations`` steps. The steps taken."""
-        self.ksp.setTolerances(rtol=0.0, atol=0.0, max_it=iterations)
-        self.solution.array[:] = 0.0
-        return petsc.solve(self.ksp, self.load, self.solution)
-
-    def apply(self) -> None:
-        """The KSP's matrix once, as a step of the solver applies it: the exchange included."""
-        self.matrix.mult(self.x, self.y)
+    def measure(self, repeats: int, applications: int) -> float:
+        """One run of the program: the seconds of one application of the operator, the
+        fastest of ``repeats`` runs of ``applications`` after one untimed."""
+        a, b, c = self.spec.shape
+        with tempfile.TemporaryDirectory() as folder:
+            settings = [
+                f"problem={self.spec.name}",
+                f"degree={self.spec.degree}",
+                f"cellsX={a}",
+                f"cellsY={b}",
+                f"cellsZ={c}",
+                f"device={self.device}",
+                f"precision={self.precision}",
+                f"repeats={repeats}",
+                f"applications={applications}",
+                f"hydra.run.dir={folder}",
+            ]
+            manifest = ["pixi", "run", "-q", "--manifest-path", str(SOURCE / "pixi.toml")]
+            start(self.ranks, ["python", str(SOURCE / PROGRAM), *settings], launcher=manifest)
+            result = json.loads((Path(folder) / "result.json").read_text())
+        self.unknowns = result["unknowns"]
+        self.version = f"{result['version']} at {self.commit}"
+        return result["apply_seconds"]

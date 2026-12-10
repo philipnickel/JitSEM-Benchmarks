@@ -6,6 +6,14 @@ benchmarking". This folder holds the harness that runs them.
 Results are not kept in git: a run writes them under `results/` (ignored). The rows measured
 before 2026-12-08 are in the project's files, `benchmark-results/`.
 
+## jitsem's program
+
+jitsem's side of the per-problem pages (`bp1/main.py` to `dg-bp3/main.py`) is JitSEM's own
+program, `applications/benchmarks/ceed_bakeoff/main.py`, kept beside jitsem's code as libCEED
+keeps `examples/petsc/bps.c`. `drivers/jitsem.py` starts it from a JitSEM checkout
+(`$JITSEM_SOURCE`, else `../JitSEM` beside this repository) in that checkout's environment, and
+the row records the checkout's commit.
+
 ## The codes
 
 Decided 2026-12-02: jitsem beside MFEM, deal.II and FEniCSx. Every
