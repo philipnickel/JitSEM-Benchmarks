@@ -4,8 +4,8 @@ r"""A problem at Kronbichler's sizes, for several frameworks
 M. Kronbichler's deal.II programs (``recipes/ceed-benchmarks-dealii``), given no size,
 run every level of their ladder from a few cells up to a few million unknowns a process
 (``common.levels``); here up to ``largest`` unknowns. This runs a problem's ``main.py`` the same
-way, for each framework, each degree and each of those levels, so that every framework applies
-its operator on the very same cells. It measures only; ``draw.py`` draws.
+way, for each framework, each degree and each of those levels, so that every framework solves
+on the very same cells. It measures only; ``draw.py`` draws.
 
 The other frameworks do not change from one jitsem commit to the next, so they are measured
 once and kept as reference rows on this machine, outside the repository (``common.REFERENCE``):
@@ -18,9 +18,8 @@ only what is missing. After that ``python sweep.py`` measures jitsem alone, and
 ``python draw.py <its folder>`` draws it beside them.
 
 Run it on one process. Each point is a run of ``main.py`` of its own, in a folder of this run's
-folder: ``<code>-<device>/p<degree>-s<level>/row.json``. The frameworks that run in
-``main.py``'s own processes (jitsem) are started with ``mpiexec -n ranks``; the others
-start their own program on ``ranks`` processes. A point that fails is logged and the sweep goes
+folder: ``<code>-<device>/p<degree>-s<level>/row.json``. Every framework starts its own program on
+``ranks`` processes. A point that fails is logged and the sweep goes
 on. ``degrees=[3,6]`` sweeps other degrees; ``largest`` is the largest size in unknowns
 (``largest=3e5`` for a quick look).
 """
@@ -34,9 +33,6 @@ sys.path.insert(0, str(HERE))
 
 import jitsem as jm  # noqa: E402
 from common import keep, levels, reference, rows  # noqa: E402
-
-#: The frameworks that run in ``main.py``'s own processes; the others start a program.
-IN_PROCESS = ("jitsem",)
 
 settings = jm.Settings(
     problem="bp3",
@@ -62,9 +58,7 @@ for degree in run.degrees:
                 jm.print(f"{named} p={degree} s={level} kept already")
                 continue
             folder = run.folder / f"{code}-{device}" / f"p{degree}-s{level}"
-            start = ["mpiexec", "-n", str(run.ranks)] if code in IN_PROCESS else []
             command = [
-                *start,
                 sys.executable,
                 str(main),
                 f"code={code}",

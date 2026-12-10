@@ -14,6 +14,12 @@ keeps `examples/petsc/bps.c`. `drivers/jitsem.py` starts it from a JitSEM checko
 (`$JITSEM_SOURCE`, else `../JitSEM` beside this repository) in that checkout's environment, and
 the row records the checkout's commit.
 
+The per-problem pages measure a step of conjugate gradients, not the operator alone (decided
+2026-12-10): unknowns times steps per second and per core (`rate_per_core`), read from each
+framework's own timed solve. deal.II's DG program has no solve: its product interleaved with the
+vector updates of conjugate gradients stands in for a step. The older `run.py` harness below
+still measures the operator alone.
+
 ## The codes
 
 Decided 2026-12-02: jitsem beside MFEM, deal.II and FEniCSx. Every

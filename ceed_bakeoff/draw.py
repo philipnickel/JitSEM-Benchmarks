@@ -1,5 +1,5 @@
 """Draw a sweep's rows (``sweep.py``) beside this machine's reference rows: unknowns per second
-of the operator alone against unknowns, both logarithmic, as M. Kronbichler's README draws them.
+per core of a conjugate-gradient step against unknowns, both logarithmic.
 
     python draw.py outputs/<date>/<time>        # every degree of the sweep
     python draw.py outputs/<date>/<time> 4      # p = 4 only
@@ -60,7 +60,7 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     found["p"] = found["degree"].astype(int)
     found["framework"] = found["framework"].map(lambda name: NAMES.get(name, name))
 
-    # A solve (the DG Poisson problem) or the operator alone (the bake-off problems).
+    # A solve (the DG Poisson problem) or a step of conjugate gradients (the bake-off problems).
     solving = "solve_rate" in found and found["solve_rate"].notna().all()
     sns.set_theme()
     figure, ax = plt.subplots()
@@ -72,7 +72,7 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     sns.lineplot(
         data=found,
         x="unknowns",
-        y="solve_rate" if solving else "apply_rate",
+        y="solve_rate" if solving else "rate_per_core",
         hue="framework",
         hue_order=order,
         palette={name: colours[name] for name in order},
@@ -82,8 +82,9 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     )
     ax.set(xscale="log", yscale="log")
     ax.set_xlabel("unknowns")
-    ax.set_ylabel(f"unknowns {'solved ' if solving else ''}/ second ({ranks} processes)")
-    what = "solve with multigrid" if solving else "operator alone"
+    per = f"/ second ({ranks} processes)" if solving else "x steps / second / core"
+    ax.set_ylabel(f"unknowns {'solved ' if solving else ''}{per}")
+    what = "solve with multigrid" if solving else "conjugate gradients"
     ax.set_title(f"{problem.upper()}, {what}, {swept['processor'].iloc[0]}")
     figure.tight_layout()
     path = folder / f"{problem}.png"
