@@ -27,7 +27,7 @@ build:
   # conda-forge's MPI variant convention: mpi_<impl>_h<hash>_<number>.
   script:
     # The project takes its compiler flags from the deal.II it finds
-    # (DEAL_II_SETUP_TARGET), which is ours: -O3 -march=native
+    # (DEAL_II_SETUP_TARGET), which is ours: -O3 -march=native -ffp-contract=fast
     # (../dealii/pixi.toml). Nothing is added here, so the programs and the
     # library are compiled alike; the grep stops the build if that is not so.
     # CMAKE_CXX_COMPILER: deal.II's installed configuration also names the
@@ -44,6 +44,7 @@ build:
       -DDEAL_II_DIR=$PREFIX
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     - grep -q -- '-O3 -march=native\|-march=native .*-O3' build/build.ninja
+    - grep -q -- '-ffp-contract=fast' build/build.ninja
     - cmake --build build -j${CPU_COUNT}
     - mkdir -p $PREFIX/bin
     - for program in ${{ programs }}; do install -m 755 build/$program/bench $PREFIX/bin/ceed-dealii-$program; done
