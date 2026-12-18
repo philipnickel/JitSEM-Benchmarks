@@ -29,7 +29,10 @@ extra-args = [
   # so these win over its -O2.
   # -march=native: the processor of the building machine (../README.md,
   # "Compiler flags"); it also sets the width of deal.II's VectorizedArray.
-  "-DDEAL_II_CXX_FLAGS=-march=native",
+  # -ffp-contract=fast: clang's default (on) fuses only within one expression, and
+  # VectorizedArray's operators are separate functions, so without it the
+  # matrix-free kernels have no FMA at all (13 to 25 % slower BP3, 2026-12-18).
+  "-DDEAL_II_CXX_FLAGS=-march=native -ffp-contract=fast",
   "-DDEAL_II_CXX_FLAGS_RELEASE=-O3",
   # Only the features named here: nothing is taken because it happens to be
   # in the build environment.
