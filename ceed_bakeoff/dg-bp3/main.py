@@ -100,6 +100,9 @@ step = measure(driver, run)
 
 row = record(spec, driver, run, step=step)
 jm.print(f"{run.code} on {run.device}: {row['rate_per_core'] / 1e6:.1f} MDoF/s per core")
+if "apply_rate_per_core" in row:
+    alone = row["apply_rate_per_core"] / 1e6
+    jm.print(f"{run.code} on {run.device}: {alone:.1f} MDoF/s per core, the operator alone")
 others = reference(spec.name)
 others = others[
     (others["degree"] == spec.degree)

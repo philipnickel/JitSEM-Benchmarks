@@ -7,7 +7,8 @@ then run the same cells, ``common.ladder``), else the level whose mesh has the n
 ``nodes``. They differ from the problem as stated in ways ``differs`` says.
 
 What is read is the time of one step of deal.II's ``SolverCG``, which each program prints beside
-the steps it took to its own tolerance.
+the steps it took to its own tolerance, and the time of one application of the operator alone
+(its ``matvec_time``: the fastest of repeats of 50 products, the slowest process counting).
 """
 
 import re
@@ -16,15 +17,16 @@ from common import ladder, nodes
 from drivers.program import start, version
 
 #: Per problem: how its program turns a size level into a mesh, how many fields (between ``|``)
-#: its line of numbers has, and in which the steps taken are. Every program has p, q, cells,
+#: its line of numbers has, in which the steps taken are, and in which the time of one
+#: application of the operator alone is. Every program has p, q, cells,
 #: unknowns and the time per step of deal.II's SolverCG in fields 0 to 4.
 LAYOUT = {
-    "bp1": {"mesh": "by12", "fields": 11, "iterations": 9},
-    "bp2": {"mesh": "by12", "fields": 9, "iterations": 7},
-    "bp3": {"mesh": "by3", "fields": 13, "iterations": 7},
-    "bp4": {"mesh": "by3", "fields": 9, "iterations": 7},
-    "bp5": {"mesh": "by12", "fields": 14, "iterations": 8},
-    "bp6": {"mesh": "by3", "fields": 9, "iterations": 7},
+    "bp1": {"mesh": "by12", "fields": 11, "iterations": 9, "apply": 10},
+    "bp2": {"mesh": "by12", "fields": 9, "iterations": 7, "apply": 8},
+    "bp3": {"mesh": "by3", "fields": 13, "iterations": 7, "apply": 8},
+    "bp4": {"mesh": "by3", "fields": 9, "iterations": 7, "apply": 8},
+    "bp5": {"mesh": "by12", "fields": 14, "iterations": 8, "apply": 9},
+    "bp6": {"mesh": "by3", "fields": 9, "iterations": 7, "apply": 8},
 }
 #: The field of the time per step of SolverCG.
 STEP = 4
@@ -68,6 +70,7 @@ class Dealii:
         self.cells = a * b * c
         self.unknowns = nodes(self.level, spec.degree, self.layout["mesh"]) * spec.components
         self.iterations = 0
+        self.apply_seconds = float("inf")
         self.version = version("ceed-benchmarks-dealii") + f", dealii {version('dealii')}"
 
     def _discontinuous(self, spec, ranks: int) -> None:
@@ -78,26 +81,30 @@ class Dealii:
         self.cells = spec.cells
         self.unknowns = spec.cells * (spec.degree + 1) ** 3
         self.iterations = 0
+        self.apply_seconds = float("inf")
         self.version = version("multigrid-dealii") + f", dealii {version('dealii')}"
         self.differs = (
             "no solve: the program's product interleaved with the vector updates of conjugate "
             "gradients (its interleaved loop, no dot products), the basis on Gauss-Lobatto "
-            "nodes (DGQ_GL)"
+            "nodes (DGQ_GL); the operator alone is the faster of its loops over faces and over "
+            "cells"
         )
 
     def _once_discontinuous(self) -> float:
         """One run of ``dealii-dg-matvec``: the seconds of one product interleaved with the
-        vector updates of conjugate gradients, on the basis on Gauss-Lobatto nodes."""
+        vector updates of conjugate gradients, on the basis on Gauss-Lobatto nodes. The faster
+        of its plain products (the loops over faces and over cells) is the operator alone."""
         program = ["dealii-dg-matvec", str(self.spec.degree), str(self.level), "10"]
         out = start(self.ranks, program)
-        found = [
-            (int(n), float(seconds))
+        found = {
+            loop: (int(n), float(seconds))
             for loop, basis, n, seconds, _ in DG_LINE.findall(out)
-            if basis == "DGQ_GL" and loop == "interleaved"
-        ]
-        if not found:
+            if basis == "DGQ_GL"
+        }
+        if "interleaved" not in found:
             raise RuntimeError(f"dealii-dg-matvec printed no interleaved line:\n{out[-2000:]}")
-        self.unknowns, seconds = found[0]
+        self.unknowns, seconds = found.pop("interleaved")
+        self.apply_seconds = min([self.apply_seconds, *(seconds for _, seconds in found.values())])
         return seconds
 
     def once(self) -> float:
@@ -111,10 +118,12 @@ class Dealii:
         fields = [field.strip() for field in lines[0].split("|")]
         self.cells, self.unknowns = int(fields[2]), int(fields[3])
         self.iterations = int(fields[self.layout["iterations"]].split()[0])
+        self.apply_seconds = min(self.apply_seconds, float(fields[self.layout["apply"]]))
         return float(fields[STEP])
 
     def measure(self, steps: int, repeats: int) -> float:
         """The program ``repeats`` times: the seconds of one step of conjugate gradients, the
-        fastest. The program solves to its own tolerance: ``steps`` is not its."""
+        fastest (and in ``apply_seconds`` those of the operator alone, the fastest). The program
+        solves to its own tolerance: ``steps`` is not its."""
         once = self._once_discontinuous if self.layout is None else self.once
         return min(once() for _ in range(repeats))

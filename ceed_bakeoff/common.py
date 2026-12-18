@@ -200,6 +200,8 @@ REFERENCE_COLUMNS = [
     "threads",
     "step_seconds",
     "rate_per_core",
+    "apply_seconds",
+    "apply_rate_per_core",
     "tolerance",
     "iterations",
     "distance",
@@ -297,10 +299,13 @@ def record(spec: Spec, driver, run, *, step: float | None = None, solve: float |
 
     ``step`` is the fastest time of one step of conjugate gradients, of the ``iterations`` the
     driver took; ``solve`` (instead) that of one solve, whose steps (``iterations``) and
-    ``distance`` the driver has.
+    ``distance`` the driver has. A driver that also timed one product of the operator alone has
+    it in ``apply_seconds``: the operator without the solver, as on a level of multigrid.
     """
     comm = MPI.COMM_WORLD
     unknowns = driver.unknowns
+    ranks = getattr(driver, "ranks", comm.size)
+    apply = getattr(driver, "apply_seconds", math.inf)
     row = {
         "problem": spec.name,
         "code": run.code,
@@ -313,16 +318,21 @@ def record(spec: Spec, driver, run, *, step: float | None = None, solve: float |
         "level": spec.level,
         "cells": getattr(driver, "cells", spec.cells),
         "unknowns": unknowns,
-        "ranks": getattr(driver, "ranks", comm.size),
+        "ranks": ranks,
         "threads": int(os.environ.get("OMP_NUM_THREADS", "1")),
         "repeats": run.repeats,
         **(
             {
                 "iterations": driver.iterations,
                 "step_seconds": step,
-                "rate_per_core": unknowns / step / getattr(driver, "ranks", comm.size),
+                "rate_per_core": unknowns / step / ranks,
             }
             if step
+            else {}
+        ),
+        **(
+            {"apply_seconds": apply, "apply_rate_per_core": unknowns / apply / ranks}
+            if math.isfinite(apply)
             else {}
         ),
         **(
