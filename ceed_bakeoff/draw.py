@@ -7,7 +7,8 @@ per core of a conjugate-gradient step against unknowns, both logarithmic.
 Reads every ``row.json`` under the folder, and the reference rows of the same problem on the
 same processes at the same degrees and levels (``common.reference``), and writes into the
 folder ``rows.csv``, the sweep's rows, and ``<problem>.png``: one seaborn lineplot, a colour per
-framework, a marker and dash per degree.
+framework, a marker and dash per degree. Where the rows also timed the operator alone
+(``apply_rate_per_core``), ``<problem>-operator.png`` is its picture, drawn the same way.
 """
 
 import sys
@@ -39,7 +40,7 @@ COLOURED = ["Deal.II", "JitSEM", "MFEM", "MFEM-LibCEED", "ExaDG"]
 
 def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     """The picture of the sweep in ``folder`` and its table, of ``degrees`` only if given; the
-    picture's path."""
+    picture's path. The picture of the operator alone is drawn beside it where it was timed."""
     folder = Path(folder)
     swept = rows(folder)
     if degrees:
@@ -62,6 +63,23 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
 
     # A solve (the DG Poisson problem) or a step of conjugate gradients (the bake-off problems).
     solving = "solve_rate" in found and found["solve_rate"].notna().all()
+    per = f"/ second ({ranks} processes)" if solving else "x steps / second / core"
+    what = "solve with multigrid" if solving else "conjugate gradients"
+    title = f"{problem.upper()}, {{}}, {swept['processor'].iloc[0]}"
+    y = "solve_rate" if solving else "rate_per_core"
+    path = folder / f"{problem}.png"
+    picture(found, y, f"unknowns {'solved ' if solving else ''}{per}", title.format(what), path)
+    alone = found.dropna(subset=["apply_rate_per_core"]) if "apply_rate_per_core" in found else []
+    if len(alone):
+        label = "unknowns x products / second / core"
+        operator = folder / f"{problem}-operator.png"
+        picture(alone, "apply_rate_per_core", label, title.format("operator alone"), operator)
+    return path
+
+
+def picture(found: pd.DataFrame, y: str, label: str, title: str, path: Path) -> None:
+    """One lineplot of ``y`` against unknowns into ``path``: a colour per framework, a marker and
+    dash per degree."""
     sns.set_theme()
     figure, ax = plt.subplots()
     # Every framework named, in the same order: the same colour in every picture, also where
@@ -72,7 +90,7 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     sns.lineplot(
         data=found,
         x="unknowns",
-        y="solve_rate" if solving else "rate_per_core",
+        y=y,
         hue="framework",
         hue_order=order,
         palette={name: colours[name] for name in order},
@@ -82,15 +100,11 @@ def draw(folder: Path, degrees: list[int] | None = None) -> Path:
     )
     ax.set(xscale="log", yscale="log")
     ax.set_xlabel("unknowns")
-    per = f"/ second ({ranks} processes)" if solving else "x steps / second / core"
-    ax.set_ylabel(f"unknowns {'solved ' if solving else ''}{per}")
-    what = "solve with multigrid" if solving else "conjugate gradients"
-    ax.set_title(f"{problem.upper()}, {what}, {swept['processor'].iloc[0]}")
+    ax.set_ylabel(label)
+    ax.set_title(title)
     figure.tight_layout()
-    path = folder / f"{problem}.png"
     figure.savefig(path, dpi=150)
     plt.close(figure)
-    return path
 
 
 if __name__ == "__main__":

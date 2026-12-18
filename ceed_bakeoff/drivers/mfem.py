@@ -4,7 +4,8 @@
 inside MFEM (MFEM's ``ceed-cpu`` device); mesh, space, load and conjugate gradients are MFEM's
 either way. jitsem's MFEM bindings have no devices, so this is the program and not MFEM in this
 process. It builds the problem as stated and times conjugate gradients as ``main.py`` does: one
-step untimed, then the fastest of ``repeats`` solves of exactly ``steps`` steps.
+step untimed, then the fastest of ``repeats`` solves of exactly ``steps`` steps; and the operator
+alone, the fastest of ``repeats`` runs of ``APPLICATIONS`` products.
 """
 
 import json
@@ -14,6 +15,8 @@ from drivers.program import start, version
 #: The ``device`` setting: MFEM's device of that name, and the package whose version it is.
 DEVICES = {"cpu": "mfem", "ceed-cpu": "libceed"}
 PRECISIONS = ("f64",)
+#: Products of the operator alone in one timed run: enough that one is not lost in the clock.
+APPLICATIONS = 50
 
 
 class Mfem:
@@ -38,13 +41,12 @@ class Mfem:
         )
         self.unknowns = None
         self.iterations = 0
+        self.apply_seconds = float("inf")
         self.cells = spec.cells
 
     def measure(self, steps: int, repeats: int) -> float:
-        """Run the program once: the seconds of one step of conjugate gradients, the fastest.
-
-        The program also times the operator alone, which is not read: it is given one application.
-        """
+        """Run the program once: the seconds of one step of conjugate gradients, the fastest;
+        those of one product of the operator alone, the fastest, in ``apply_seconds``."""
         a, b, c = self.spec.shape
         out = start(
             self.ranks,
@@ -57,7 +59,7 @@ class Mfem:
                 *("--device", self.device),
                 *("--iterations", str(steps)),
                 *("--repeats", str(repeats)),
-                *("--applications", "1"),
+                *("--applications", str(APPLICATIONS)),
             ],
         )
         lines = [line for line in out.splitlines() if line.startswith("ROW ")]
@@ -66,4 +68,5 @@ class Mfem:
         row = json.loads(lines[0][4:])
         self.unknowns, self.cells = row["unknowns"], row["cells"]
         self.iterations = row["iterations"]
+        self.apply_seconds = row["apply_seconds"]
         return row["solve_seconds"] / row["iterations"]
